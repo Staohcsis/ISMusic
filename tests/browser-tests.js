@@ -348,6 +348,27 @@ window.runISMusicTests = async () => {
       assert(alerts.some(message => message.includes("auth failed")), "deletion failure hidden");
     });
 
+    await test("Google login falls back to redirect and explains auth errors", async () => {
+      if (!window.FirebaseSyncPlugin || !window.firebase?.auth?.GoogleAuthProvider) return;
+      const plugin = window.FirebaseSyncPlugin, auth = plugin.auth;
+      try {
+        const calls = [];
+        plugin.auth = {
+          signInWithPopup: async () => { calls.push("popup"); return "ok"; },
+          signInWithRedirect: async () => { calls.push("redirect"); return "redirect"; }
+        };
+        assert(await plugin.signIn({ redirect: false }) === "ok" && calls.includes("popup"), "popup login missing");
+        calls.length = 0;
+        plugin.auth.signInWithPopup = async () => { throw { code: "auth/popup-blocked" }; };
+        assert(await plugin.signIn({ redirect: false }) === "redirect" && calls.includes("redirect"), "blocked popup did not fall back");
+        calls.length = 0;
+        await plugin.signIn({ redirect: true });
+        assert(calls.join(",") === "redirect", "explicit redirect did not bypass popup");
+        assert(plugin.authErrorMessage({ code: "auth/access-denied" }).includes("OAuth"), "OAuth consent error not explained");
+        assert(document.getElementById("btnGateRedirectLogin"), "redirect fallback button missing");
+      } finally { plugin.auth = auth; }
+    });
+
     await test("catalog updates arrive live and preserve selected track", () => {
       if (!window.FirebaseSyncPlugin) return;
       const plugin = window.FirebaseSyncPlugin;

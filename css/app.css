@@ -483,6 +483,7 @@ input[type="range"] {
 .lock-content .hint { font-size: 0.88rem; line-height: 1.7; }
 .login-btn { margin-top: 6px; width: 100%; min-height: 46px; justify-content: flex-start; }
 .login-btn > .icon { margin-left: auto; }
+.login-redirect { width: 100%; }
 .google-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #fff; color: #4285f4; font-weight: 800; font-size: 1rem; }
 .login-note { display: flex; align-items: center; gap: 7px; color: var(--text-sub); font-size: 0.72rem; }
 .login-note > span { width: 6px; height: 6px; background: #6bd69a; border-radius: 50%; }

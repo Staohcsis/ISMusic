@@ -84,19 +84,27 @@
     init() {
       if (this.isReady) return;
       if (!window.firebase) {
-        const gate = document.getElementById("loginGate");
-        const hint = gate?.querySelector(".hint");
-        if (hint) hint.textContent = "ログインサービスを読み込めません。接続を確認して再読み込みしてください。";
+        this.showAuthError(new Error("ログインサービスを読み込めません。接続を確認して再読み込みしてください。"));
         return;
       }
-      const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
-      this.auth = firebase.auth(app);
-      this.db = firebase.firestore(app);
+      try {
+        const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
+        this.auth = firebase.auth(app);
+        this.db = firebase.firestore(app);
+      } catch (err) {
+        this.showAuthError(err);
+        return;
+      }
       this.isReady = true;
 
       this.bindAuthButtons();
       this.bindArtistSubmit();
       this.bindDeleteAccount();
+      if (window.location.protocol !== "file:") {
+        Promise.resolve(this.auth.getRedirectResult?.()).catch(err => {
+          if (err.code !== "auth/no-auth-event") this.showAuthError(err);
+        });
+      }
       this.auth.onAuthStateChanged(async (user) => {
         const version = ++this.authVersion;
         const gate = document.getElementById("loginGate");
@@ -251,6 +259,7 @@
       const btns = [
         document.getElementById("btnGoogleLogin"),
         document.getElementById("btnGateGoogleLogin"),
+        document.getElementById("btnGateRedirectLogin"),
         document.getElementById("btnMobileLogout")
       ].filter(Boolean);
 
@@ -264,10 +273,57 @@
             if (btn.id === "btnGateGoogleLogin") return;
             App.navigate("account");
           }
-          else await this.auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => alert(`ログイン失敗: ${e.message}`));
+          else {
+            try { await this.signIn({ redirect: btn.id === "btnGateRedirectLogin" ? true : undefined }); }
+            catch (err) { this.showAuthError(err); }
+          }
         });
       };
       btns.forEach(btn => btn.addEventListener("click", () => loginAction(btn)));
+    },
+
+    async signIn({ redirect = window.matchMedia("(max-width: 820px)").matches } = {}) {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      if (redirect) return this.auth.signInWithRedirect(provider);
+      let timer;
+      try {
+        return await Promise.race([
+          this.auth.signInWithPopup(provider),
+          new Promise((resolve, reject) => { timer = setTimeout(() => reject({ code: "auth/popup-timeout" }), 90000); })
+        ]);
+      } catch (err) {
+        if (["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/web-storage-unsupported"].includes(err.code)) {
+          return this.auth.signInWithRedirect(provider);
+        }
+        throw err;
+      } finally { clearTimeout(timer); }
+    },
+
+    authErrorMessage(err) {
+      if (window.location.protocol === "file:" && err?.code === "auth/operation-not-supported-in-this-environment") {
+        return `ローカルファイルではGoogleログインできません。公開サイト（${ISMusicConfig.publicAppUrl}）を開いてください。`;
+      }
+      const messages = {
+        "auth/unauthorized-domain": "このサイトはFirebase認証で許可されていません。管理者に承認済みドメインを確認してもらってください。",
+        "auth/operation-not-allowed": "Googleログインが無効です。管理者にFirebase AuthenticationのGoogleプロバイダ設定を確認してもらってください。",
+        "auth/admin-restricted-operation": "このアカウントではログインが制限されています。管理者にFirebaseの設定を確認してもらってください。",
+        "auth/popup-closed-by-user": "ログインがキャンセルされました。再度お試しください。",
+        "auth/cancelled-popup-request": "別のログイン処理が進行中です。画面を確認して再度お試しください。",
+        "auth/popup-blocked": "ログイン画面を開けませんでした。「ログイン画面が開かない場合はこちら」からお試しください。",
+        "auth/popup-timeout": "ログイン画面から戻れませんでした。「ログイン画面が開かない場合はこちら」から再度お試しください。",
+        "auth/operation-not-supported-in-this-environment": "このブラウザではポップアップ認証を使えません。「ログイン画面が開かない場合はこちら」からお試しください。",
+        "auth/network-request-failed": "ネットワーク接続を確認して、再度ログインしてください。",
+        "auth/access-denied": "Google側でアクセスが拒否されました。管理者にOAuth同意画面の公開状態とテストユーザー設定を確認してもらってください。",
+        "auth/user-disabled": "このアカウントは無効です。管理者に確認してください。"
+      };
+      return messages[err?.code] || err?.message || "ログインに失敗しました。再度お試しください。";
+    },
+
+    showAuthError(err) {
+      const message = this.authErrorMessage(err);
+      const hint = document.getElementById("loginGate")?.querySelector(".hint");
+      if (hint) hint.textContent = message;
+      Utils.toast(message, { type: "error" });
     },
 
     bindArtistSubmit() {

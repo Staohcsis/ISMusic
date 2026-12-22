@@ -301,8 +301,12 @@ const App = {
     document.addEventListener("keydown", e => {
       const gate = document.getElementById("loginGate");
       if (e.key === "Tab" && gate && !gate.classList.contains("hidden")) {
-        e.preventDefault();
-        document.getElementById("btnGateGoogleLogin")?.focus();
+        const buttons = [...gate.querySelectorAll("button:not(:disabled)")];
+        const index = buttons.indexOf(document.activeElement);
+        if (index === -1 || (e.shiftKey && index === 0) || (!e.shiftKey && index === buttons.length - 1)) {
+          e.preventDefault();
+          buttons[e.shiftKey ? buttons.length - 1 : 0]?.focus();
+        }
       }
     });
     document.getElementById("mainView").addEventListener("click", (e) => {
