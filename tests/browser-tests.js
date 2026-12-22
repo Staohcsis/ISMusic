@@ -1,0 +1,749 @@
+window.runISMusicTests = async () => {
+  const results = [];
+  const state = Store.state;
+  const original = {
+    tracks: state.tracks, artists: state.artists, user: state.currentUser,
+    library: state.myLibraryIds, added: state.myLibraryAddedAt,
+    plays: state.playCounts, genres: state.genreCounts, index: state.currentTrackIndex,
+    lyrics: state.parsedLyrics, filters: SearchPlugin.filters, playlists: PlaylistPlugin.playlists,
+    queue: App.queue, current: App.currentTrackId, request: App.playRequest,
+    preview: App.preview, counted: App.playCounted, category: App.activeLibCat,
+    render: App.renderAll, navigate: App.navigate, toast: Utils.toast,
+    getAudio: StorageEngine.getAudioBlob, getCover: StorageEngine.getCoverBlob,
+    resolve: StorageEngine.resolveSourceUrl, saveAudio: StorageEngine.saveAudioBlob,
+    fetchCover: StorageEngine.fetchAndCacheCover, fetch: window.fetch,
+    play: App.audio.play, src: App.audio.getAttribute("src"),
+    stamp: EditAndStampPlugin.lines, stampIndex: EditAndStampPlugin.cursorIndex,
+    stampText: document.getElementById("tLyrics").value,
+    alert: window.alert, confirm: window.confirm, save: Store.save,
+    record: Store.recordPlay, clearPersonal: Store.clearPersonal,
+    fetchJson: Utils.fetchJson, syncAuth: window.FirebaseSyncPlugin?.auth,
+    syncDb: window.FirebaseSyncPlugin?.db, syncPlay: window.FirebaseSyncPlugin?.recordPlay,
+    catalogUnsubs: window.FirebaseSyncPlugin?.catalogUnsubs,
+    personalUnsubs: window.FirebaseSyncPlugin?.personalUnsubs,
+    total: state.totalPlayCount,
+    idToken: EditAndStampPlugin.getFirebaseIdToken,
+    preferenceUid: Preferences.uid, theme: Preferences.theme, repeat: Preferences.repeat, profile: Preferences.profileName, coverColor: Preferences.coverColor, preferenceWrite: Preferences.write,
+    profilePhoto: Preferences.profilePhoto, profilePhotoName: Preferences.profilePhotoName, avatarPreview: Preferences.avatarPreviewUrl, removeAvatar: Preferences.removeAvatar,
+    lyricsOpen: App.lyricsOpen, roleHidden: document.getElementById("mobileRoleTab")?.classList.contains("hidden")
+  };
+  const legacy = localStorage.getItem(Store.LEGACY_OWNER_KEY);
+  const testUsers = ["ismusic_test_a", "ismusic_test_b"];
+  const personalKeys = testUsers.flatMap(uid => [Store.LIB_KEY, Store.PLAY_KEY, PlaylistPlugin.PLAYLIST_KEY].map(key => Store.personalKey(key, uid)));
+  const savedPersonal = personalKeys.map(key => [key, localStorage.getItem(key)]);
+  const assert = (value, message) => { if (!value) throw new Error(message); };
+  const test = async (name, fn) => {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (err) { results.push({ name, ok: false, error: String(err) }); }
+  };
+  const a = { id: "audit-a", title: "First", artistId: "audit-artist", genre: "Rock", album: "A" };
+  const b = { id: "audit-b", title: "Second", artistId: "audit-artist", genre: "Jazz", album: "B" };
+  try {
+    state.tracks = [a, b];
+    state.artists = [{ id: "audit-artist", name: "Artist" }];
+    state.currentTrackIndex = -1;
+    state.parsedLyrics = [];
+    App.renderAll = () => {};
+    App.navigate = () => {};
+    Utils.toast = () => {};
+    App.audio.play = () => Promise.resolve();
+    StorageEngine.getCoverBlob = async () => null;
+    StorageEngine.resolveSourceUrl = () => "";
+
+    await test("genre and album values are not executable", () => {
+      const genre = "Rock');window.__auditInjection=1;//";
+      const album = "A');window.__auditInjection=2;//";
+      state.tracks = [{ ...a, genre, album }];
+      App.activeLibCat = "genres";
+      App.renderLibraryContent();
+      document.querySelector("#libContent button").click();
+      assert(window.__auditInjection === undefined, "genre executed");
+      assert(SearchPlugin.filters.genre === genre, "genre not preserved");
+      App.activeLibCat = "albums";
+      App.renderLibraryContent();
+      document.querySelector("#libContent .track-card").click();
+      assert(window.__auditInjection === undefined, "album executed");
+      assert(SearchPlugin.filters.album === album, "album not preserved");
+      state.tracks = [a, b];
+    });
+
+    await test("album filter only matches exact album", () => {
+      SearchPlugin.filterByAlbum("A");
+      SearchPlugin.applyFilters();
+      const grid = document.getElementById("searchGrid");
+      assert(grid.textContent.includes("First") && !grid.textContent.includes("Second"), "wrong album results");
+    });
+
+    await test("stamp and playback use the same lyric timestamps", () => {
+      document.getElementById("tLyrics").value = "01:12.0|minute\n04.5|seconds";
+      document.getElementById("btnStampReload").click();
+      assert(EditAndStampPlugin.lines[0].time === 72, "stamp minute parsing");
+      assert(Utils.parseLyrics("01:12.0|minute")[0].time === 72, "playback minute parsing");
+      assert(EditAndStampPlugin.lines[1].time === 4.5, "decimal parsing");
+      const mixed = Utils.parseLyrics("intro\n04.5|seconds\n01:12.0|minute");
+      assert(mixed[0].text === "intro" && mixed[1].time === 4.5, "untimed lyric order changed");
+    });
+
+    await test("new selection wins async playback race", async () => {
+      StorageEngine.getAudioBlob = async id => {
+        if (id === "audit-a") await new Promise(resolve => setTimeout(resolve, 70));
+        return new Blob(["audio"], { type: "audio/mpeg" });
+      };
+      const first = App.playTrack(0);
+      const second = App.playTrack(1);
+      await Promise.all([first, second]);
+      assert(App.currentTrackId === "audit-b", "selection changed");
+      assert(App.audio.src === state.objectUrls["audit-b"], "older audio won");
+      assert(!document.getElementById("miniPlayer").classList.contains("hidden"), "mini player not shown");
+    });
+
+    await test("cover failure does not prevent audio download", async () => {
+      StorageEngine.getAudioBlob = async () => null;
+      StorageEngine.resolveSourceUrl = () => "audit://audio";
+      StorageEngine.saveAudioBlob = async () => {};
+      StorageEngine.fetchAndCacheCover = async () => { throw new Error("cover failed"); };
+      window.fetch = async () => ({ ok: true, blob: async () => new Blob(["audio"]) });
+      const blob = await StorageEngine.fetchAndCacheTrack(a);
+      assert(blob instanceof Blob, "audio download failed");
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    await test("playback failure surfaces a useful message", async () => {
+      const messages = [];
+      Utils.toast = message => messages.push(message);
+      StorageEngine.getAudioBlob = async () => null;
+      StorageEngine.resolveSourceUrl = () => "audit://audio";
+      window.fetch = async () => ({ ok: false, status: 403 });
+      await App.playTrack(0);
+      assert(messages.some(message => message.includes("403")), "HTTP failure hidden");
+    });
+
+    await test("playlist navigation stays in its own queue", async () => {
+      const selected = [];
+      const play = App.playTrack;
+      App.playTrack = (index, options) => selected.push([index, options?.keepQueue]);
+      state.tracks = [a, b, { id: "audit-c", title: "Third" }];
+      PlaylistPlugin.playlists = [{ id: "audit-pl", name: "Audit", trackIds: ["audit-b", "audit-a"] }];
+      PlaylistPlugin.play("audit-pl");
+      App.currentTrackId = "audit-b";
+      App.stepTrack(1);
+      App.currentTrackId = "audit-a";
+      App.stepTrack(1);
+      App.playTrack = play;
+      assert(JSON.stringify(selected) === JSON.stringify([[1, true], [0, true], [1, true]]), "wrong queue order");
+      state.tracks = [a, b];
+    });
+
+    await test("personal libraries and playlists do not cross accounts", () => {
+      Store.setUser({ uid: testUsers[0] });
+      state.myLibraryIds = ["audit-a"];
+      Store.saveLibrary();
+      PlaylistPlugin.playlists = [{ id: "audit-personal", name: "Personal", trackIds: [] }];
+      PlaylistPlugin.save();
+      Store.setUser({ uid: testUsers[1] });
+      assert(!state.myLibraryIds.includes("audit-a"), "library leaked");
+      assert(!PlaylistPlugin.playlists.some(pl => pl.id === "audit-personal"), "playlist leaked");
+      Store.setUser({ uid: testUsers[0] });
+      assert(state.myLibraryIds.includes("audit-a"), "first library lost");
+      assert(PlaylistPlugin.playlists.some(pl => pl.id === "audit-personal"), "first playlist lost");
+    });
+
+    await test("play count is recorded once after playback actually starts", () => {
+      const counts = [];
+      Store.recordPlay = track => counts.push(track.id);
+      if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.recordPlay = id => counts.push(`cloud:${id}`);
+      App.currentTrackId = "audit-a";
+      App.preview = false;
+      App.playCounted = false;
+      App.audio.dispatchEvent(new Event("playing"));
+      App.audio.dispatchEvent(new Event("playing"));
+      assert(counts.filter(id => id === "audit-a").length === 1, "local count duplicated");
+      if (window.FirebaseSyncPlugin) assert(counts.filter(id => id === "cloud:audit-a").length === 1, "cloud count duplicated");
+      App.preview = true;
+      App.playCounted = false;
+      App.audio.dispatchEvent(new Event("playing"));
+      assert(counts.length === (window.FirebaseSyncPlugin ? 2 : 1), "preview counted");
+    });
+
+    await test("cloud playback updates global, account, and per-track counters atomically", async () => {
+      if (!window.FirebaseSyncPlugin) return;
+      const plugin = window.FirebaseSyncPlugin;
+      const originalRecord = plugin.recordPlay;
+      const auth = plugin.auth;
+      const db = plugin.db;
+      const writes = [];
+      try {
+        plugin.recordPlay = original.syncPlay;
+        plugin.auth = { currentUser: { uid: "stats-user" } };
+        plugin.db = {
+          collection: name => ({
+            doc: id => ({
+              path: `${name}/${id}`,
+              collection: nested => ({ doc: nestedId => ({ path: `${name}/${id}/${nested}/${nestedId}` }) })
+            })
+          }),
+          runTransaction: async fn => fn({
+            get: async ref => ({ exists: ref.path.startsWith("tracks/"), data: () => ({ playCount: 3 }) }),
+            set: (ref, data) => writes.push({ path: ref.path, data })
+          })
+        };
+        await plugin.recordPlay("audit-track");
+        assert(writes.map(item => item.path).join(",") === "tracks/audit-track,playStats/stats-user,playStats/stats-user/tracks/audit-track", "counter paths incorrect");
+        assert(writes[1].data.lastTrackId === "audit-track" && writes[2].data.trackId === "audit-track", "track reference missing");
+        assert(writes.map(item => item.data.playCount).join(",") === "4,1,1", "counter increments incorrect");
+      } finally {
+        plugin.recordPlay = originalRecord;
+        plugin.auth = auth;
+        plugin.db = db;
+      }
+    });
+
+    await test("new track without audio is rejected", async () => {
+      const alerts = [];
+      window.alert = message => alerts.push(message);
+      state.currentUser = { uid: "ismusic_test_a" };
+      state.artists = [{ id: "audit-artist", name: "Artist", ownerId: "ismusic_test_a" }];
+      document.getElementById("tTitle").value = "Audit";
+      document.getElementById("tArtistId").innerHTML = '<option value="audit-artist">Artist</option>';
+      document.getElementById("trackForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert(alerts.some(message => message.includes("音源ファイル")), "missing audio accepted");
+      document.getElementById("trackForm").reset();
+    });
+
+    await test("WAV uploads accept 60 MB and enforce the configured maximum", () => {
+      const size = 60 * 1024 * 1024;
+      const wav = { name: "track.wav", type: "", size };
+      assert(EditAndStampPlugin.validateAudioFile(wav) === "", "60 MB WAV rejected");
+      assert(EditAndStampPlugin.validateAudioFile({ ...wav, size: ISMusicConfig.maxAudioUploadBytes }) === "", "configured maximum rejected");
+      assert(EditAndStampPlugin.validateAudioFile({ ...wav, size: ISMusicConfig.maxAudioUploadBytes + 1 }).includes(Utils.fmtBytes(ISMusicConfig.maxAudioUploadBytes)), "oversized WAV accepted");
+      assert(EditAndStampPlugin.audioMimeType(wav) === "audio/wav", "WAV MIME incorrect");
+    });
+
+    await test("60 MB WAV is sent in ordered resumable chunks", async () => {
+      const size = 60 * 1024 * 1024;
+      const ranges = [];
+      const types = [];
+      const sizes = [];
+      const token = EditAndStampPlugin.getFirebaseIdToken;
+      const fetchJson = Utils.fetchJson;
+      const fetch = window.fetch;
+      try {
+        EditAndStampPlugin.getFirebaseIdToken = async () => "token";
+        Utils.fetchJson = async (url, options) => {
+          const payload = JSON.parse(options.body);
+          assert(payload.audioSize === size && payload.audioMimeType === "audio/wav", "wrong upload metadata");
+          return { ok: true, uploadUrl: "audit://resumable" };
+        };
+        window.fetch = async (url, options) => {
+          ranges.push(options.headers["Content-Range"]);
+          types.push(options.headers["Content-Type"]);
+          sizes.push(options.body.size);
+          return ranges.length === 8 ? { ok: true, json: async () => ({ id: "audit-drive-id" }) } : { status: 308 };
+        };
+        const file = { name: "track.wav", type: "", size, slice: (start, end) => ({ size: end - start }) };
+        const result = await EditAndStampPlugin.uploadAudioResumableToDrive({ artist: {}, trackId: "audit", title: "Audit", audioFile: file });
+        assert(result.audioFileId === "audit-drive-id", "completed ID missing");
+        assert(ranges.length === 8 && ranges[0] === `bytes 0-8388607/${size}` && ranges[7] === `bytes 58720256-62914559/${size}`, "wrong chunk boundaries");
+        assert(types.every(type => type === "audio/wav"), "wrong chunk MIME");
+        assert(sizes.every((value, index) => value === (index === 7 ? 4 * 1024 * 1024 : 8 * 1024 * 1024)), "wrong chunk sizes");
+      } finally {
+        EditAndStampPlugin.getFirebaseIdToken = token;
+        Utils.fetchJson = fetchJson;
+        window.fetch = fetch;
+      }
+    });
+
+    await test("Drive errors without a message are not accepted", async () => {
+      window.fetch = async () => ({ ok: true, json: async () => ({ ok: false }) });
+      let failed = false;
+      try { await Utils.fetchJson("https://audit.invalid/drive"); } catch { failed = true; }
+      assert(failed, "failure response accepted");
+    });
+
+    await test("private Drive mode never falls back to a public URL or leaks tokens", async () => {
+      const mode = ISMusicConfig.driveAccess;
+      const proxy = ISMusicConfig.driveFetchProxyUrl;
+      const auth = window.FirebaseSyncPlugin?.auth;
+      const fetch = window.fetch;
+      const resolve = StorageEngine.resolveSourceUrl;
+      try {
+        StorageEngine.resolveSourceUrl = original.resolve;
+        ISMusicConfig.driveAccess = "authenticated";
+        ISMusicConfig.driveFetchProxyUrl = "";
+        assert(StorageEngine.resolveSourceUrl({ driveFileId: "private", audioUrl: "https://public.invalid/file" }) === "", "public audio fallback");
+        assert(StorageEngine.resolveCoverUrl({ coverFileId: "private", coverUrl: "https://public.invalid/cover" }) === "", "public cover fallback");
+        assert(App.getCoverSrc({ id: "private", coverUrl: "https://public.invalid/cover" }) === "", "public image fallback");
+        ISMusicConfig.driveFetchProxyUrl = "https://proxy.invalid/?fileId=";
+        if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.auth = { currentUser: { getIdToken: async () => "test-token" } };
+        let options;
+        window.fetch = async (url, opts) => { options = opts; return {}; };
+        await StorageEngine.fetchMedia(StorageEngine.resolveSourceUrl({ driveFileId: "private" }));
+        assert(options.headers.Authorization === "Bearer test-token", "private token missing");
+        let leaked = false;
+        try { await StorageEngine.fetchMedia("https://public.invalid/file"); leaked = true; } catch {}
+        assert(!leaked, "token could leak to another origin");
+        ISMusicConfig.driveFetchProxyUrl = "http://public.invalid/?fileId=";
+        assert(Utils.driveProxyUrl("private") === "", "insecure proxy accepted");
+      } finally {
+        ISMusicConfig.driveAccess = mode;
+        ISMusicConfig.driveFetchProxyUrl = proxy;
+        if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.auth = auth;
+        window.fetch = fetch;
+        StorageEngine.resolveSourceUrl = resolve;
+      }
+    });
+
+    await test("account deletion deletes auth and reports failures", async () => {
+      if (!window.FirebaseSyncPlugin || !window.firebase) return;
+      const plugin = window.FirebaseSyncPlugin;
+      const actions = [];
+      const alerts = [];
+      const user = {
+        uid: "ismusic_delete_test",
+        reauthenticateWithPopup: async () => actions.push("reauth"),
+        getIdToken: async () => "token",
+        delete: async () => actions.push("delete")
+      };
+      plugin.auth = { currentUser: user, signOut: async () => actions.push("signout") };
+      plugin.db = {
+        collection: name => ({
+          where: () => ({ get: async () => ({ docs: [] }) }),
+          doc: id => ({ name, id, collection: () => ({ get: async () => ({ docs: [] }) }) })
+        }),
+        batch: () => ({ delete: () => {}, commit: async () => actions.push("commit") })
+      };
+      Utils.fetchJson = async () => ({ ok: true });
+      Store.clearPersonal = () => {};
+      Store.save = () => {};
+      window.confirm = () => true;
+      window.alert = message => alerts.push(message);
+      document.getElementById("btnDeleteAccount").click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert(actions.includes("delete") && actions.includes("signout"), "auth not deleted");
+      assert(actions.indexOf("delete") > actions.indexOf("commit"), "auth deleted before cleanup");
+      actions.length = 0;
+      user.delete = async () => { throw new Error("auth failed"); };
+      document.getElementById("btnDeleteAccount").click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert(!actions.includes("signout"), "signed out after failed deletion");
+      assert(alerts.some(message => message.includes("auth failed")), "deletion failure hidden");
+    });
+
+    await test("catalog updates arrive live and preserve selected track", () => {
+      if (!window.FirebaseSyncPlugin) return;
+      const plugin = window.FirebaseSyncPlugin;
+      const callbacks = {};
+      plugin.db = { collection: name => ({ onSnapshot: callback => { callbacks[name] = callback; return () => {}; } }) };
+      plugin.catalogUnsubs = [];
+      plugin.subscribeCatalog();
+      App.currentTrackId = "audit-a";
+      callbacks.tracks({ docs: [
+        { id: "audit-b", data: () => ({ title: "B" }) },
+        { id: "audit-a", data: () => ({ id: "wrong", title: "A" }) }
+      ] });
+      assert(state.tracks[1].id === "audit-a", "document id overridden");
+      assert(state.currentTrackIndex === 1, "selected index not preserved");
+      callbacks.artists({ docs: [{ id: "audit-artist", data: () => ({ name: "Live" }) }] });
+      assert(state.artists[0].name === "Live", "artist update missing");
+    });
+
+    await test("cloud and local posting never duplicate the same track", () => {
+      const track = { id: "same-track", title: "Posted", createdAt: 1, playCount: 0 };
+      state.tracks = [];
+      Store.replaceTracks([track, { ...track, title: "Duplicate" }]);
+      assert(state.tracks.length === 1, "duplicate cloud documents displayed");
+      Store.upsertTrack({ ...track, title: "Local" });
+      assert(state.tracks.length === 1 && state.tracks[0].title === "Local", "local post duplicated cloud track");
+      Store.replaceTracks([{ ...track, playCount: 3 }]);
+      Store.upsertTrack(track);
+      assert(state.tracks.length === 1 && state.tracks[0].playCount === 3, "cloud play count lost");
+      state.tracks = [a, b];
+    });
+
+    await test("edit forms show saved audio and image metadata without reselecting", () => {
+      const image = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+      const track = { id: "saved-track", driveFileId: "drive-audio", audioFileName: "song.wav", coverUrl: image, coverFileName: "cover.png" };
+      EditAndStampPlugin.showTrackFiles(track);
+      assert(document.getElementById("tAudioSavedStatus").textContent.includes("song.wav"), "saved audio filename hidden");
+      assert(document.getElementById("tCoverSavedStatus").textContent.includes("cover.png"), "saved cover filename hidden");
+      assert(document.getElementById("tCoverPreview").getAttribute("src") === image, "saved cover preview hidden");
+      EditAndStampPlugin.showArtistPhoto({ photoUrl: image, photoFileName: "artist.png" });
+      assert(document.getElementById("aPhotoSavedStatus").textContent.includes("artist.png"), "saved artist filename hidden");
+      assert(document.getElementById("aPhotoPreview").getAttribute("src") === image, "saved artist preview hidden");
+      EditAndStampPlugin.showTrackFiles(null);
+      EditAndStampPlugin.showArtistPhoto(null);
+    });
+
+    await test("large artist photos are compressed instead of silently dropped", async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512; canvas.height = 512;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ff3366"; ctx.fillRect(0, 0, 512, 512);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+      const file = new File([blob], "artist.png", { type: "image/png" });
+      const original = await Utils.fileToDataUrl(file);
+      const result = await Utils.prepareImage(file, original.length - 1);
+      assert(result.startsWith("data:image/") && result.length < original.length, "image was not compressed");
+    });
+
+    await test("home recommendations and popular tracks do not show duplicates", () => {
+      state.tracks = [a];
+      App.renderHome();
+      assert(document.querySelectorAll("#homeRecGrid .track-card, #homePopularGrid .track-card").length === 1, "single track duplicated on home");
+      state.tracks = [a, b];
+      App.renderHome();
+      const ids = [...document.querySelectorAll("#homeRecGrid .track-card, #homePopularGrid .track-card")].map(card => card.dataset.trackId);
+      assert(ids.length === 2 && new Set(ids).size === 2, "home sections overlap");
+      state.tracks = [a, b];
+    });
+
+    await test("navigation, hero actions, and accessible player controls stay connected", () => {
+      const navigate = App.navigate;
+      const views = [];
+      App.navigate = view => views.push(view);
+      document.querySelector(".hero-actions [data-view='newReleases']").click();
+      assert(views.includes("newReleases"), "hero action disconnected");
+      App.navigate = original.navigate;
+      App.navigate("search");
+      assert(document.querySelector("#mobileNav [data-view='search']").classList.contains("active"), "mobile navigation inactive");
+      assert(document.querySelector("#sidebarNav [data-view='search']").classList.contains("active"), "sidebar navigation inactive");
+      App.navigate("home");
+      App.navigate = navigate;
+      App.setPlayButton(true);
+      assert(document.getElementById("btnPlay").getAttribute("aria-label") === "一時停止", "play button label missing");
+      assert(document.querySelector("#btnPlay use").getAttribute("href") === "#icon-pause", "pause icon missing");
+      App.setPlayButton(false);
+      assert(document.getElementById("loginGate").getAttribute("aria-labelledby") === "loginTitle", "login dialog label missing");
+      assert(App.trackCardHtml(a, 0).includes("card-play"), "card play overlay missing");
+    });
+
+    await test("themes, repeat modes, and account settings are interactive", () => {
+      const oldTheme = Preferences.theme;
+      const oldRepeat = Preferences.repeat;
+      Preferences.write = () => {};
+      Preferences.setTheme("white");
+      assert(document.documentElement.dataset.theme === "white", "white theme not applied");
+      assert(document.getElementById("appFavicon").getAttribute("href").includes("light"), "light favicon not applied");
+      Preferences.setTheme("aqua");
+      assert(document.documentElement.dataset.theme === "aqua", "aqua theme not applied");
+      assert(getComputedStyle(document.body).backgroundColor === "rgb(246, 249, 252)", "aqua base is not white");
+      assert(document.documentElement.style.colorScheme === "light", "aqua uses dark controls");
+      Preferences.setTheme(oldTheme);
+      Preferences.setRepeat("one");
+      assert(document.getElementById("btnRepeat").dataset.mode === "one", "repeat mode not applied");
+      Preferences.setRepeat(oldRepeat);
+      Preferences.write = original.preferenceWrite;
+      assert(document.getElementById("view-account"), "account page missing");
+      assert(document.getElementById("btnAccountLogout"), "account logout missing");
+    });
+
+    await test("mobile fifth tab follows admin, creator, and listener roles", () => {
+      const user = state.currentUser;
+      const admin = AuthzPlugin.isAdminUser;
+      const artists = state.artists;
+      const tab = document.getElementById("mobileRoleTab");
+      try {
+        state.currentUser = { uid: "role-user" };
+        state.artists = [];
+        AuthzPlugin.isAdminUser = false;
+        AuthzPlugin.applyRoleUI();
+        assert(tab.dataset.view === "account", "listener account tab missing");
+        state.artists = [{ id: "role-artist", ownerId: "role-user", name: "Artist" }];
+        AuthzPlugin.applyRoleUI();
+        assert(tab.dataset.view === "registerArtist", "creator tab missing");
+        AuthzPlugin.isAdminUser = true;
+        AuthzPlugin.applyRoleUI();
+        assert(tab.dataset.view === "approvals", "admin tab missing");
+        assert(document.getElementById("brandRole").textContent === "ADMIN", "brand role missing");
+      } finally {
+        state.currentUser = user; AuthzPlugin.isAdminUser = admin; state.artists = artists;
+        AuthzPlugin.applyRoleUI();
+      }
+    });
+
+    await test("account header stays at the right and retains its icon during busy actions", async () => {
+      const header = document.getElementById("btnMobileLogout");
+      const hidden = header.classList.contains("hidden");
+      header.classList.remove("hidden");
+      const rect = header.getBoundingClientRect();
+      assert(Math.abs(innerWidth - rect.right - (innerWidth <= 820 ? 12 : 24)) < 2, "account header not aligned right");
+      assert(document.querySelector("#view-account #storageStats"), "storage stats not in account page");
+      assert(!document.querySelector("#authBox #storageStats"), "storage stats still in sidebar");
+      const button = document.createElement("button");
+      button.innerHTML = "<span>name</span><img alt=''>";
+      await Utils.withButtonLock(button, "busy", async () => {
+        assert(button.querySelector("img"), "icon removed while busy");
+      });
+      assert(button.querySelector("img"), "icon removed after busy");
+      header.classList.toggle("hidden", hidden);
+    });
+
+    await test("account cards are spaced and aqua cards do not blur while scrolling", () => {
+      const theme = document.documentElement.dataset.theme;
+      original.navigate.call(App, "account");
+      const cards = document.querySelectorAll("#view-account > .form-card");
+      assert(cards[1].getBoundingClientRect().top - cards[0].getBoundingClientRect().bottom >= 17, "account cards touch");
+      document.documentElement.dataset.theme = "aqua";
+      original.navigate.call(App, "home");
+      App.renderHome();
+      const card = document.querySelector(".track-card");
+      assert(getComputedStyle(card).backdropFilter === "none", "scrolling card still blurs");
+      const buttons = [...card.querySelectorAll(".card-actions button")];
+      const widths = buttons.map(button => button.getBoundingClientRect().width);
+      assert(Math.abs(widths[0] - widths[2]) < 1 && widths[1] > widths[0], "play button does not use remaining space");
+      assert(Math.abs(buttons[0].getBoundingClientRect().height - widths[0]) < 1, "side button is not square");
+      assert(getComputedStyle(buttons[1]).display === "flex" && getComputedStyle(buttons[1]).flexDirection === "row", "play icon and label are not horizontal");
+      const menu = document.getElementById("trackMenu");
+      assert(getComputedStyle(menu).backdropFilter.includes("blur"), "menu lacks glass effect");
+      assert(getComputedStyle(menu).backgroundColor.startsWith("rgba") && Number(getComputedStyle(menu).backgroundColor.split(",")[3].replace(")", "")) >= 0.85, "menu is too transparent");
+      document.documentElement.dataset.theme = theme;
+    });
+
+    await test("text buttons retain horizontal padding outside icon-only controls", () => {
+      const buttons = [...document.querySelectorAll(".btn")].filter(button => !button.closest(".card-actions"));
+      assert(buttons.length > 0, "buttons missing");
+      assert(buttons.every(button => {
+        const style = getComputedStyle(button);
+        return parseFloat(style.paddingLeft) >= 10 && parseFloat(style.paddingRight) >= 10;
+      }), "text button padding missing");
+    });
+
+    await test("pending notifications stay visible alongside completion notices", async () => {
+      const toast = Utils.toast;
+      Utils.toast = original.toast;
+      Utils.startTask("audit-task", "処理中...");
+      Utils.toast("保存完了");
+      const el = document.getElementById("toastEl");
+      assert(!el.classList.contains("hidden") && el.textContent.includes("処理中") && el.textContent.includes("保存完了"), "pending task overwritten");
+      await new Promise(resolve => setTimeout(resolve, 3100));
+      assert(!el.classList.contains("hidden") && el.textContent.includes("処理中"), "pending task disappeared");
+      Utils.finishTask("audit-task");
+      assert(!el.textContent.includes("処理中"), "completed task remains pending");
+      const notice = Utils.notices.find(item => item.message === "保存完了");
+      if (notice) Utils.dismissNotice(notice.id);
+      Utils.toast = toast;
+    });
+
+    await test("device manager supports selection and bulk actions", async () => {
+      const all = StorageEngine.idbAll, remove = StorageEngine.removeTrackCache, save = Store.saveLibrary;
+      const selection = App.deviceSelection, tracks = App.deviceTracks, library = state.myLibraryIds, confirm = window.confirm;
+      try {
+        StorageEngine.idbAll = async () => [{ trackId: "audit-a", size: 100 }, { trackId: "audit-b", size: 200 }];
+        StorageEngine.removeTrackCache = async () => {};
+        Store.saveLibrary = () => {};
+        window.confirm = () => true;
+        state.myLibraryIds = [];
+        App.deviceSelection = new Set();
+        await App.renderDeviceManager();
+        assert(document.querySelectorAll("[data-device-track]").length === 2, "cached tracks missing");
+        App.deviceSelection.add("audit-a"); App.deviceSelection.add("audit-b");
+        await App.manageDevice("library-add");
+        assert(state.myLibraryIds.includes("audit-a") && state.myLibraryIds.includes("audit-b"), "bulk library add failed");
+        await App.manageDevice("delete");
+        assert(App.deviceSelection.size === 0, "selection not cleared after bulk delete");
+      } finally {
+        StorageEngine.idbAll = all; StorageEngine.removeTrackCache = remove; Store.saveLibrary = save;
+        App.deviceSelection = selection; App.deviceTracks = tracks; state.myLibraryIds = library; window.confirm = confirm;
+      }
+    });
+
+    await test("stamp tool and user-facing server labels follow the theme", () => {
+      const theme = document.documentElement.dataset.theme;
+      document.documentElement.dataset.theme = "white";
+      const stamp = getComputedStyle(document.getElementById("stampToolBox"));
+      assert(stamp.backgroundColor !== "rgb(20, 20, 25)", "stamp tool remains dark");
+      assert(document.getElementById("audioUploadHint").textContent.includes("サーバー"), "server label missing");
+      assert(!document.getElementById("deleteAccountZone").textContent.includes("Google Drive"), "Google Drive exposed to user");
+      document.documentElement.dataset.theme = theme;
+    });
+
+    await test("account display name is saved to Firebase and local preferences", async () => {
+      if (!window.FirebaseSyncPlugin) return;
+      const plugin = window.FirebaseSyncPlugin;
+      const auth = plugin.auth;
+      const update = plugin.updateAuthUI;
+      const write = Preferences.write;
+      const name = Preferences.profileName;
+      const user = state.currentUser;
+      let saved = "";
+      try {
+        plugin.auth = { currentUser: { updateProfile: async data => { saved = data.displayName; } } };
+        plugin.updateAuthUI = () => {};
+        Preferences.write = () => {};
+        state.currentUser = { uid: "account-test", displayName: "Old" };
+        document.getElementById("accountName").value = "New Name";
+        document.getElementById("accountForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert(saved === "New Name" && Preferences.profileName === "New Name", "account name not saved");
+      } finally {
+        plugin.auth = auth; plugin.updateAuthUI = update; Preferences.write = write; Preferences.profileName = name; state.currentUser = user;
+      }
+    });
+
+    await test("account avatar uploads persist and update the header", async () => {
+      if (!window.FirebaseSyncPlugin) return;
+      const plugin = window.FirebaseSyncPlugin;
+      const auth = plugin.auth, db = plugin.db, update = plugin.updateAuthUI;
+      const prepare = Utils.prepareImage, write = Preferences.write, user = state.currentUser;
+      const input = document.getElementById("accountPhotoFile");
+      const descriptor = Object.getOwnPropertyDescriptor(input, "files");
+      let saved;
+      try {
+        plugin.auth = { currentUser: { uid: "avatar-user", updateProfile: async () => {} } };
+        plugin.db = { collection: name => ({ doc: id => ({ set: async data => { saved = { name, id, data }; } }) }) };
+        plugin.updateAuthUI = () => {};
+        Utils.prepareImage = async () => "data:image/png;base64,avatar";
+        Preferences.write = () => {};
+        state.currentUser = { uid: "avatar-user", displayName: "Avatar" };
+        document.getElementById("accountName").value = "Avatar";
+        Object.defineProperty(input, "files", { configurable: true, value: [{ name: "avatar.png", type: "image/png" }] });
+        document.getElementById("accountForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert(saved?.name === "userProfiles" && saved.id === "avatar-user", "avatar not saved to profile");
+        assert(document.getElementById("headerAvatarImage").getAttribute("src") === "data:image/png;base64,avatar", "header avatar not updated");
+      } finally {
+        plugin.auth = auth; plugin.db = db; plugin.updateAuthUI = update; Utils.prepareImage = prepare; Preferences.write = write; state.currentUser = user;
+        if (descriptor) Object.defineProperty(input, "files", descriptor); else delete input.files;
+      }
+    });
+
+    await test("lyrics stay hidden until explicitly opened", () => {
+      App.setLyricsVisible(false);
+      assert(document.getElementById("lyricsPanel").classList.contains("hidden"), "lyrics visible by default");
+      App.setLyricsVisible(true);
+      assert(!document.getElementById("lyricsPanel").classList.contains("hidden"), "lyrics button did not reveal lyrics");
+      App.setLyricsVisible(false);
+    });
+
+    await test("track controls use plus, play, and download/delete icons", () => {
+      const library = state.myLibraryIds;
+      state.myLibraryIds = [];
+      const html = App.trackCardHtml(a, 0);
+      assert(html.includes('data-action="library"') && html.includes('data-action="card-play"') && html.includes('data-action="download"'), "track actions missing");
+      assert(html.includes("#icon-plus"), "library plus missing");
+      StorageEngine.savedIds.add(a.id);
+      assert(App.trackCardHtml(a, 0).includes('data-action="remove-cache"'), "download delete action missing");
+      StorageEngine.savedIds.delete(a.id);
+      state.myLibraryIds = library;
+    });
+
+    await test("dangerous actions require two confirmations", () => {
+      const confirm = window.confirm;
+      const calls = [];
+      window.confirm = message => { calls.push(message); return calls.length < 2 ? true : false; };
+      assert(!Utils.confirmDanger("Delete"), "second confirmation bypassed");
+      assert(calls.length === 2, "two-step confirmation missing");
+      window.confirm = confirm;
+    });
+
+    await test("repeat modes stop or loop at the end correctly", () => {
+      const originalStep = App.stepTrack;
+      const originalMode = Preferences.repeat;
+      const originalPlay = App.playTrack;
+      const originalCurrent = App.currentTrackId;
+      const tracks = state.tracks;
+      const calls = [];
+      App.stepTrack = (delta, options) => calls.push([delta, options?.automatic]);
+      Preferences.repeat = "single";
+      App.onTrackEnded();
+      assert(calls.length === 0, "single mode advanced");
+      Preferences.repeat = "off";
+      App.onTrackEnded();
+      assert(calls.length === 1 && calls[0][1], "one-pass mode did not stop at queue boundary");
+      App.stepTrack = originalStep;
+      state.tracks = [a, b]; App.currentTrackId = b.id; App.queue = null;
+      App.playTrack = index => calls.push(index);
+      calls.length = 0;
+      App.stepTrack(1, { automatic: true });
+      assert(calls.length === 0, "one-pass mode wrapped");
+      Preferences.repeat = "all";
+      App.stepTrack(1, { automatic: true });
+      assert(calls.includes(0), "all mode did not wrap");
+      App.playTrack = originalPlay;
+      App.currentTrackId = originalCurrent;
+      state.tracks = tracks;
+      Preferences.repeat = originalMode;
+    });
+
+    await test("admins can delete other creators' tracks but cannot edit them", () => {
+      const user = state.currentUser;
+      const admin = AuthzPlugin.isAdminUser;
+      const tracks = state.tracks;
+      const menu = TrackMenu.el.innerHTML;
+      const hidden = TrackMenu.el.classList.contains("hidden");
+      const editing = EditAndStampPlugin.editingTrackId;
+      try {
+        state.currentUser = { uid: "admin" };
+        AuthzPlugin.isAdminUser = true;
+        state.tracks = [{ id: "other-track", ownerId: "creator", title: "Other" }];
+        const track = state.tracks[0];
+        assert(AuthzPlugin.canDeleteTrack(track) && !AuthzPlugin.canEditTrack(track), "admin edit permission incorrect");
+        const button = document.createElement("button");
+        document.body.appendChild(button);
+        TrackMenu.open({ currentTarget: button }, track.id, button);
+        button.remove();
+        assert(TrackMenu.el.textContent.includes("削除") && !TrackMenu.el.textContent.includes("編集"), "admin menu exposes edit");
+        EditAndStampPlugin.openEditTrack(track.id);
+        assert(EditAndStampPlugin.editingTrackId === editing, "admin opened edit form");
+        state.currentUser = { uid: "creator" };
+        AuthzPlugin.isAdminUser = false;
+        assert(AuthzPlugin.canEditTrack(track) && AuthzPlugin.canDeleteTrack(track), "creator permission missing");
+      } finally {
+        state.currentUser = user;
+        AuthzPlugin.isAdminUser = admin;
+        state.tracks = tracks;
+        TrackMenu.el.innerHTML = menu;
+        TrackMenu.el.classList.toggle("hidden", hidden);
+        EditAndStampPlugin.editingTrackId = editing;
+      }
+    });
+
+    await test("mobile logout and player controls remain visible", async () => {
+      if (window.setISMusicTestViewport) await window.setISMusicTestViewport(420);
+      if (!matchMedia("(max-width: 820px)").matches) return;
+      const logout = document.getElementById("btnMobileLogout");
+      logout.classList.remove("hidden");
+      assert(getComputedStyle(logout).display !== "none", "mobile logout hidden");
+      assert(getComputedStyle(document.querySelector(".player-right")).display !== "none", "mobile player controls hidden");
+      assert(getComputedStyle(document.getElementById("mobileNav")).display !== "none", "mobile navigation hidden");
+      assert(parseFloat(getComputedStyle(document.getElementById("mobileNav")).borderRadius) > 0, "mobile navigation is not floating");
+      logout.classList.add("hidden");
+    });
+  } finally {
+    state.tracks = original.tracks; state.artists = original.artists; state.currentUser = original.user;
+    state.myLibraryIds = original.library; state.myLibraryAddedAt = original.added;
+    state.playCounts = original.plays; state.genreCounts = original.genres; state.currentTrackIndex = original.index;
+    state.totalPlayCount = original.total;
+    state.parsedLyrics = original.lyrics; SearchPlugin.filters = original.filters; PlaylistPlugin.playlists = original.playlists;
+    App.queue = original.queue; App.currentTrackId = original.current; App.playRequest = original.request;
+    App.preview = original.preview; App.playCounted = original.counted; App.activeLibCat = original.category;
+    App.lyricsOpen = original.lyricsOpen;
+    Preferences.uid = original.preferenceUid; Preferences.theme = original.theme; Preferences.repeat = original.repeat; Preferences.profileName = original.profile; Preferences.coverColor = original.coverColor; Preferences.write = original.preferenceWrite; Preferences.applyTheme();
+    Preferences.profilePhoto = original.profilePhoto; Preferences.profilePhotoName = original.profilePhotoName; Preferences.avatarPreviewUrl = original.avatarPreview; Preferences.removeAvatar = original.removeAvatar; Preferences.syncHeader(state.currentUser); Preferences.syncAvatarPreview();
+    document.getElementById("mobileRoleTab")?.classList.toggle("hidden", original.roleHidden);
+    App.renderAll = original.render; App.navigate = original.navigate; Utils.toast = original.toast;
+    Utils.renderNotifications();
+    window.alert = original.alert; window.confirm = original.confirm; Store.save = original.save;
+    Store.recordPlay = original.record; Store.clearPersonal = original.clearPersonal; Utils.fetchJson = original.fetchJson;
+    EditAndStampPlugin.getFirebaseIdToken = original.idToken;
+    if (window.FirebaseSyncPlugin) {
+      window.FirebaseSyncPlugin.auth = original.syncAuth;
+      window.FirebaseSyncPlugin.db = original.syncDb;
+      window.FirebaseSyncPlugin.recordPlay = original.syncPlay;
+      window.FirebaseSyncPlugin.catalogUnsubs = original.catalogUnsubs;
+      window.FirebaseSyncPlugin.personalUnsubs = original.personalUnsubs;
+    }
+    StorageEngine.getAudioBlob = original.getAudio; StorageEngine.getCoverBlob = original.getCover;
+    StorageEngine.resolveSourceUrl = original.resolve; StorageEngine.saveAudioBlob = original.saveAudio;
+    StorageEngine.fetchAndCacheCover = original.fetchCover; window.fetch = original.fetch; App.audio.play = original.play;
+    if (original.src === null) App.audio.removeAttribute("src"); else App.audio.setAttribute("src", original.src);
+    for (const id of ["audit-a", "audit-b", "audit-c"]) if (state.objectUrls[id]) { URL.revokeObjectURL(state.objectUrls[id]); delete state.objectUrls[id]; }
+    EditAndStampPlugin.lines = original.stamp; EditAndStampPlugin.cursorIndex = original.stampIndex;
+    document.getElementById("tLyrics").value = original.stampText;
+    for (const [key, value] of savedPersonal) if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+    if (legacy === null) localStorage.removeItem(Store.LEGACY_OWNER_KEY); else localStorage.setItem(Store.LEGACY_OWNER_KEY, legacy);
+    App.renderAll();
+  }
+  return results;
+};

@@ -1,0 +1,573 @@
+(() => {
+  const AuthzPlugin = {
+    isAdminUser: false,
+    approvedUids: new Set(),
+    requests: [],
+    reqUnsub: null,
+
+    isAdmin() { return this.isAdminUser; },
+    getMyPrimaryArtist() {
+      const u = Store.state.currentUser;
+      if (!u) return null;
+      return Store.state.artists.find(a => a.ownerId === u.uid) || null;
+    },
+    canPublish() {
+      const u = Store.state.currentUser;
+      if (!u) return false;
+      return this.isAdmin() || this.approvedUids.has(u.uid) || Boolean(this.getMyPrimaryArtist());
+    },
+    canManageTrack(track) {
+      return this.canDeleteTrack(track);
+    },
+    canEditTrack(track) {
+      const u = Store.state.currentUser;
+      return Boolean(u && track && track.ownerId === u.uid);
+    },
+    canDeleteTrack(track) {
+      const u = Store.state.currentUser;
+      return Boolean(u && track && (this.isAdmin() || track.ownerId === u.uid));
+    },
+    canEditArtist(artist) {
+      const u = Store.state.currentUser;
+      return Boolean(u && artist && artist.ownerId === u.uid);
+    },
+    getPublishableArtists() {
+      const u = Store.state.currentUser;
+      if (!u) return [];
+      const editing = window.EditAndStampPlugin?.editingTrackId && Store.state.tracks.find(t => t.id === EditAndStampPlugin.editingTrackId);
+      return Store.state.artists.filter(a => a.ownerId === u.uid || (editing?.ownerId === u.uid && a.id === editing.artistId));
+    },
+    applyRoleUI() {
+      const publishAllowed = this.canPublish();
+      const role = document.getElementById("brandRole");
+      if (role) {
+        role.classList.toggle("hidden", !Store.state.currentUser);
+        role.textContent = this.isAdmin() ? "ADMIN" : (publishAllowed ? "ARTIST" : "LISTENER");
+      }
+      document.getElementById("navUploadTrack")?.classList.toggle("hidden", !publishAllowed);
+      document.getElementById("btnHeaderUpload")?.classList.toggle("hidden", !publishAllowed);
+      const navArtist = document.getElementById("navArtistManage");
+      if (navArtist) {
+        const label = navArtist.querySelector("span") || navArtist;
+        label.textContent = this.getMyPrimaryArtist() ? "アーティスト編集" : "アーティスト申請";
+      }
+      const roleTab = document.getElementById("mobileRoleTab");
+      if (roleTab) {
+        const user = Store.state.currentUser;
+        const admin = this.isAdmin();
+        const creator = this.canPublish() && !admin;
+        roleTab.classList.toggle("hidden", !user);
+        roleTab.dataset.view = admin ? "approvals" : (creator ? "registerArtist" : "account");
+        roleTab.querySelector("span").textContent = admin ? "管理" : (creator ? "アーティスト" : "アカウント");
+        roleTab.querySelector("use").setAttribute("href", admin ? "#icon-shield" : (creator ? "#icon-artist" : "#icon-settings"));
+      }
+      App.renderArtistSelect();
+    }
+  };
+  window.AuthzPlugin = AuthzPlugin;
+
+  const FirebaseSyncPlugin = {
+    auth: null,
+    db: null,
+    isReady: false,
+    isSubmittingArtist: false,
+    busyRequestIds: new Set(),
+    catalogUnsubs: [],
+    personalUnsubs: [],
+    authVersion: 0,
+
+    init() {
+      if (this.isReady) return;
+      if (!window.firebase) {
+        const gate = document.getElementById("loginGate");
+        const hint = gate?.querySelector(".hint");
+        if (hint) hint.textContent = "ログインサービスを読み込めません。接続を確認して再読み込みしてください。";
+        return;
+      }
+      const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
+      this.auth = firebase.auth(app);
+      this.db = firebase.firestore(app);
+      this.isReady = true;
+
+      this.bindAuthButtons();
+      this.bindArtistSubmit();
+      this.bindDeleteAccount();
+      this.auth.onAuthStateChanged(async (user) => {
+        const version = ++this.authVersion;
+        const gate = document.getElementById("loginGate");
+        if (!user) {
+          Utils.finishTask("catalog-sync");
+          this.unsubscribeCatalog();
+          this.unsubscribePersonalPlays();
+          Store.setUser(null);
+          AuthzPlugin.isAdminUser = false;
+          AuthzPlugin.approvedUids.clear();
+          AuthzPlugin.requests = [];
+          AuthzPlugin.applyRoleUI();
+          this.updateAuthUI(null);
+          gate?.classList.remove("hidden");
+          if (AuthzPlugin.reqUnsub) { AuthzPlugin.reqUnsub(); AuthzPlugin.reqUnsub = null; }
+          document.getElementById("navApprovals")?.classList.add("hidden");
+          document.getElementById("btnMobileLogout")?.classList.add("hidden");
+          App.renderAll();
+          return;
+        }
+        Store.setUser({
+          uid: user.uid,
+          displayName: user.displayName || user.email,
+          email: user.email,
+          photoURL: user.photoURL || ""
+        });
+        this.loadUserProfile(user.uid);
+        this.updateAuthUI(Store.state.currentUser);
+        gate?.classList.add("hidden");
+        this.unsubscribeCatalog();
+        this.unsubscribePersonalPlays();
+        try {
+          Utils.startTask("catalog-sync", "楽曲・アーティスト情報を同期中...");
+          const adminDoc = await this.db.collection("admins").doc(user.uid).get().catch(err => { console.warn("admin lookup failed", err); return null; });
+          if (version !== this.authVersion) return;
+          AuthzPlugin.isAdminUser = Boolean(adminDoc && adminDoc.exists);
+          await this.pullFromFirestore();
+          if (version !== this.authVersion) return;
+          this.subscribeApprovalRequests();
+          this.subscribeCatalog();
+          this.subscribePersonalPlays(user.uid);
+          Utils.finishTask("catalog-sync");
+        } catch (err) {
+          console.error("Firestore sync failed", err);
+          if (version === this.authVersion) Utils.finishTask("catalog-sync", `同期できません: ${err.message}`, true);
+        }
+      });
+    },
+
+    async loadUserProfile(uid) {
+      if (!window.Preferences) return;
+      try {
+        const doc = await this.db.collection("userProfiles").doc(uid).get();
+        if (doc.exists) {
+          const data = doc.data();
+          Preferences.profilePhoto = data.photoUrl || "";
+          Preferences.profilePhotoName = data.photoFileName || "";
+          Preferences.write("profile_photo", Preferences.profilePhoto);
+          Preferences.write("profile_photo_name", Preferences.profilePhotoName);
+          Preferences.syncAvatarPreview();
+          Preferences.syncHeader(Store.state.currentUser);
+        }
+      } catch (err) { console.warn("profile photo load failed", err); }
+    },
+
+    async ensureArtistDriveFolder(artistName, editorEmail = "", ownerUid = "") {
+      if (!DRIVE_UPLOAD_WEBHOOK_URL || !artistName) return null;
+      const idToken = await this.auth.currentUser.getIdToken();
+      return Utils.fetchJson(DRIVE_UPLOAD_WEBHOOK_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "ensureArtistFolder", artistName, editorEmail, ownerUid, idToken, origin: window.location.origin })
+        });
+    },
+
+    async getMyPendingRequest() {
+      const user = this.auth?.currentUser;
+      if (!user || !this.db) return null;
+      const snap = await this.db.collection("artistRequests")
+          .where("requesterUid", "==", user.uid)
+          .where("status", "==", "pending")
+          .limit(1)
+          .get();
+      if (snap.empty) return null;
+      return { ...snap.docs[0].data(), id: snap.docs[0].id };
+    },
+
+    async cancelMyRequest(reqId) {
+      if (!Utils.confirmDanger("申請を取り消しますか？", "承認前の申請のみ取り消せます。")) return;
+      try {
+        await this.db.collection("artistRequests").doc(reqId).delete();
+        Utils.toast("申請を取り消しました");
+        window.EditAndStampPlugin?.openMyArtistOrRequest();
+      } catch (err) {
+        alert(`取り消しに失敗しました: ${err.message}`);
+      }
+    },
+
+    bindDeleteAccount() {
+      const btn = document.getElementById("btnDeleteAccount");
+      btn?.addEventListener("click", async () => {
+        const user = this.auth?.currentUser;
+        if (!user) return;
+        const ok = Utils.confirmDanger("本当にアカウントを削除しますか？", "アーティスト情報・投稿した楽曲・サーバー上のデータがすべて削除されます。");
+        if (!ok) return;
+
+        await Utils.withButtonLock(btn, "アカウントを削除中...", async () => {
+          const uid = user.uid;
+          try {
+            await user.reauthenticateWithPopup(new firebase.auth.GoogleAuthProvider());
+            if (this.auth.currentUser?.uid !== uid) throw new Error("アカウントが変更されました。再度お試しください。");
+            const idToken = await user.getIdToken();
+            if (DRIVE_UPLOAD_WEBHOOK_URL) {
+              await Utils.fetchJson(DRIVE_UPLOAD_WEBHOOK_URL, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({ action: "deleteUserDriveFolder", ownerUid: uid, idToken, origin: window.location.origin })
+              });
+            }
+
+            const [myTracks, myArtists, myReqs] = await Promise.all([
+              this.db.collection("tracks").where("ownerId", "==", uid).get(),
+              this.db.collection("artists").where("ownerId", "==", uid).get(),
+              this.db.collection("artistRequests").where("requesterUid", "==", uid).get()
+            ]);
+            const refs = [...myTracks.docs, ...myArtists.docs, ...myReqs.docs].map(d => d.ref);
+            const myPlays = await this.db.collection("playStats").doc(uid).collection("tracks").get();
+            refs.push(...myPlays.docs.map(d => d.ref), this.db.collection("playStats").doc(uid));
+            refs.push(this.db.collection("approvedPublishers").doc(uid));
+            refs.push(this.db.collection("userProfiles").doc(uid));
+            for (let i = 0; i < refs.length; i += 400) {
+              const batch = this.db.batch();
+              refs.slice(i, i + 400).forEach(ref => batch.delete(ref));
+              await batch.commit();
+            }
+            await user.delete();
+            Store.clearPersonal();
+            Store.state.artists = Store.state.artists.filter(a => a.ownerId !== uid);
+            Store.state.tracks = Store.state.tracks.filter(t => t.ownerId !== uid);
+            Store.save();
+            await this.auth.signOut();
+            alert("アカウントおよび関連データを削除しました。");
+          } catch (err) {
+            console.error("account delete failed", err);
+            alert(`アカウント削除に失敗しました: ${err.message}`);
+          }
+        });
+      });
+    },
+
+    bindAuthButtons() {
+      const btns = [
+        document.getElementById("btnGoogleLogin"),
+        document.getElementById("btnGateGoogleLogin"),
+        document.getElementById("btnMobileLogout")
+      ].filter(Boolean);
+
+      const loginAction = async (btn) => {
+        if (this.auth.currentUser && (btn.id === "btnMobileLogout" || btn.id === "btnGoogleLogin")) {
+          App.navigate("account");
+          return;
+        }
+        await Utils.withButtonLock(btn, "Googleログインを確認中...", async () => {
+          if (this.auth.currentUser) {
+            if (btn.id === "btnGateGoogleLogin") return;
+            App.navigate("account");
+          }
+          else await this.auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => alert(`ログイン失敗: ${e.message}`));
+        });
+      };
+      btns.forEach(btn => btn.addEventListener("click", () => loginAction(btn)));
+    },
+
+    bindArtistSubmit() {
+      const form = document.getElementById("artistForm");
+      const submitBtn = document.getElementById("artistSubmitBtn");
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (this.isSubmittingArtist) return;
+        const user = this.auth.currentUser;
+        if (!user) return alert("Googleログインしてください。");
+
+        this.isSubmittingArtist = true;
+        submitBtn.disabled = true;
+        const origText = submitBtn.textContent;
+        submitBtn.textContent = "送信中...";
+        Utils.startTask("artist-submit", window.EditAndStampPlugin?.editingArtistId ? "アーティスト情報を保存中..." : "アーティスト申請を送信中...");
+
+        try {
+          const photoFile = document.getElementById("aPhotoFile").files[0];
+          const photoUrl = photoFile ? await Utils.prepareImage(photoFile) : "";
+          const name = document.getElementById("aName").value.trim();
+          const bio = document.getElementById("aBio").value.trim();
+          if (!name) throw new Error("アーティスト名を入力してください。");
+
+          if (window.EditAndStampPlugin?.editingArtistId) {
+            const target = Store.state.artists.find(a => a.id === EditAndStampPlugin.editingArtistId);
+            if (!AuthzPlugin.canEditArtist(target)) throw new Error("アーティスト情報は製作者のみ変更できます。");
+            if (target) {
+              await this.db.collection("artists").doc(target.id).set({
+                name, bio,
+                ...(photoUrl ? { photoUrl, photoFileName: photoFile.name } : {}),
+                updatedAt: Date.now()
+              }, { merge: true });
+              target.name = name;
+              target.bio = bio;
+              if (photoUrl) { target.photoUrl = photoUrl; target.photoFileName = photoFile.name; }
+              document.getElementById("aPhotoFile").value = "";
+              window.EditAndStampPlugin?.showArtistPhoto(target);
+              Store.save();
+              Utils.finishTask("artist-submit", "アーティスト情報を更新しました");
+              App.renderAll();
+              App.navigate("library");
+            }
+            return;
+          }
+
+          if (AuthzPlugin.getMyPrimaryArtist()) {
+            alert("1アカウントにつき登録できるアーティストは1つまでです。");
+            return;
+          }
+          const existingPending = await this.getMyPendingRequest();
+          if (existingPending) {
+            alert("このアカウントは申請済みです。");
+            window.EditAndStampPlugin?.openMyArtistOrRequest();
+            return;
+          }
+
+          if (AuthzPlugin.isAdmin()) {
+            const artistId = Utils.uid("artist");
+            const driveInfo = await this.ensureArtistDriveFolder(name, user.email || "", user.uid);
+            if (DRIVE_UPLOAD_WEBHOOK_URL && !driveInfo) throw new Error("サーバー上の保存先を作成できませんでした。");
+            const doc = {
+              id: artistId, ownerId: user.uid,
+              name, bio, photoUrl, photoFileName: photoFile?.name || "",
+              uidFolderId: driveInfo?.uidFolderId || "",
+              artistFolderId: driveInfo?.artistFolderId || "",
+              driveFolderId: driveInfo?.folderId || "",
+              driveFolder: driveInfo?.folderPath || `ISMusic/${user.uid}/${Utils.slugFolder(name)}/Music`,
+              createdAt: Date.now(), updatedAt: Date.now()
+            };
+            await this.db.collection("artists").doc(artistId).set(doc);
+            Store.state.artists.push(doc);
+            AuthzPlugin.applyRoleUI();
+            Store.save();
+            form.reset();
+            Utils.finishTask("artist-submit", "アーティストを登録しました");
+            App.navigate("home");
+            return;
+          }
+
+          await this.db.collection("artistRequests").add({
+            requesterUid: user.uid,
+            requesterEmail: user.email,
+            requesterName: user.displayName || user.email,
+            name, bio,
+            message: document.getElementById("aRequestMsg")?.value.trim() || "",
+            photoUrl, photoFileName: photoFile?.name || "",
+            status: "pending",
+            createdAt: Date.now()
+          });
+          form.reset();
+          Utils.finishTask("artist-submit", "申請を送信しました");
+          window.EditAndStampPlugin?.openMyArtistOrRequest();
+        } catch (err) {
+          Utils.finishTask("artist-submit", `送信に失敗しました: ${err.message || err}`, true);
+          alert(`送信に失敗しました: ${err && err.message ? err.message : err}`);
+        } finally {
+          Utils.finishTask("artist-submit");
+          this.isSubmittingArtist = false;
+          submitBtn.disabled = false;
+          submitBtn.textContent = origText;
+        }
+      });
+    },
+
+    updateAuthUI(user, statusText = "同期ON") {
+      const sub = document.getElementById("userSub");
+      const btn = document.getElementById("btnGoogleLogin");
+      document.getElementById("btnMobileLogout")?.classList.toggle("hidden", !user);
+      if (!user) {
+        if (sub) sub.textContent = "ログイン必須";
+        if (btn) btn.setAttribute("aria-label", "Googleでログイン");
+        window.Preferences?.syncHeader(null);
+        return;
+      }
+      const display = window.Preferences?.profileName || user.displayName || "ユーザー";
+      const role = AuthzPlugin.isAdmin() ? "管理者" : (AuthzPlugin.canPublish() ? "承認済配信者" : "リスナー");
+      if (sub) sub.textContent = `${role} · ${statusText}`;
+      if (btn) btn.setAttribute("aria-label", `${display}のアカウント設定`);
+      window.Preferences?.syncHeader(user);
+    },
+
+    async pullFromFirestore() {
+      const [artistsSnap, tracksSnap, approvedSnap] = await Promise.all([
+        this.db.collection("artists").get(),
+        this.db.collection("tracks").get(),
+        AuthzPlugin.isAdmin()
+          ? this.db.collection("approvedPublishers").get().catch(() => ({ docs: [] }))
+          : this.db.collection("approvedPublishers").doc(Store.state.currentUser.uid).get()
+            .then(doc => ({ docs: doc.exists ? [doc] : [] })).catch(() => ({ docs: [] }))
+      ]);
+      Store.state.artists = artistsSnap.docs.map(d => ({ ...d.data(), id: d.id }));
+      Store.replaceTracks(tracksSnap.docs.map(d => ({ ...d.data(), id: d.id })));
+      AuthzPlugin.approvedUids = new Set([
+        ...approvedSnap.docs.map(d => d.id)
+      ]);
+      AuthzPlugin.applyRoleUI();
+      this.updateAuthUI(Store.state.currentUser, `曲:${Store.state.tracks.length}/芸:${Store.state.artists.length}`);
+      App.renderAll();
+    },
+
+    unsubscribeCatalog() {
+      this.catalogUnsubs.forEach(unsub => unsub());
+      this.catalogUnsubs = [];
+      if (AuthzPlugin.reqUnsub) { AuthzPlugin.reqUnsub(); AuthzPlugin.reqUnsub = null; }
+    },
+
+    unsubscribePersonalPlays() {
+      this.personalUnsubs.forEach(unsub => unsub());
+      this.personalUnsubs = [];
+    },
+
+    subscribePersonalPlays(uid) {
+      const onError = err => { console.error("personal play sync failed", err); Utils.toast(`再生履歴を同期できません: ${err.message}`); };
+      const stats = this.db.collection("playStats").doc(uid);
+      this.personalUnsubs.push(stats.onSnapshot(doc => {
+        if (doc.exists) Store.syncTotalPlays(doc.data().playCount || 0);
+        App.renderAll();
+      }, onError));
+      this.personalUnsubs.push(stats.collection("tracks").onSnapshot(snap => {
+        const counts = {};
+        snap.docs.forEach(doc => { counts[doc.id] = doc.data().playCount || 0; });
+        Store.syncPersonalPlays(counts);
+        App.renderAll();
+      }, onError));
+    },
+
+    subscribeCatalog() {
+      const onError = err => { console.error("Firestore subscription failed", err); Utils.toast(`同期できません: ${err.message}`); };
+      this.catalogUnsubs.push(this.db.collection("artists").onSnapshot(snap => {
+        Store.state.artists = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+        AuthzPlugin.applyRoleUI();
+        App.renderAll();
+      }, onError));
+      this.catalogUnsubs.push(this.db.collection("tracks").onSnapshot(snap => {
+        Store.replaceTracks(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+        App.renderAll();
+        if (App.currentTrackId && !Store.state.tracks.some(t => t.id === App.currentTrackId)) App.resetPlayback();
+      }, onError));
+    },
+
+    subscribeApprovalRequests() {
+      const navBtn = document.getElementById("navApprovals");
+      if (!AuthzPlugin.isAdmin()) { navBtn?.classList.add("hidden"); return; }
+      navBtn?.classList.remove("hidden");
+      AuthzPlugin.reqUnsub = this.db.collection("artistRequests").where("status", "==", "pending").onSnapshot((snap) => {
+        AuthzPlugin.requests = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+        if (navBtn) {
+          const label = navBtn.querySelector("span") || navBtn;
+          label.textContent = AuthzPlugin.requests.length ? `承認待ち (${AuthzPlugin.requests.length})` : "承認待ち";
+        }
+        if (!document.getElementById("view-approvals")?.classList.contains("hidden")) this.renderRequests();
+      }, err => { console.error("approval subscription failed", err); Utils.toast(`申請を同期できません: ${err.message}`); });
+    },
+
+    renderRequests() {
+      const box = document.getElementById("approvalList");
+      if (!box) return;
+      if (!AuthzPlugin.requests.length) {
+        box.innerHTML = `<div class="empty">承認待ちの申請はありません。</div>`;
+        return;
+      }
+      box.innerHTML = AuthzPlugin.requests.map(r => {
+        const busy = this.busyRequestIds.has(r.id);
+        return `
+          <div class="form-card" style="max-width:none;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+              <div style="flex:1;">
+                <strong>${Utils.esc(r.name)}</strong>
+                <div class="hint">申請者: ${Utils.esc(r.requesterName)} (${Utils.esc(r.requesterEmail)})</div>
+                <div class="hint" style="margin-top:4px;">${Utils.esc(r.bio || "")}</div>
+                <div class="hint" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.05);color:var(--text-main);">${Utils.esc(r.message || "（未入力）")}</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-shrink:0;">
+                <button type="button" class="btn btn-sm" ${busy ? "disabled" : ""} data-action="approve" data-request-id="${Utils.esc(r.id)}">${busy ? "処理中..." : "承認"}</button>
+                <button type="button" class="btn btn-sm btn-ghost" ${busy ? "disabled" : ""} data-action="reject" data-request-id="${Utils.esc(r.id)}">却下</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    },
+
+    async approveRequest(reqId) {
+      if (this.busyRequestIds.has(reqId)) return;
+      const req = AuthzPlugin.requests.find(r => r.id === reqId);
+      if (!req) return;
+      if (!Utils.confirmDanger(`「${req.name}」を承認しますか？`, "承認すると楽曲の投稿が可能になります。")) return;
+      this.busyRequestIds.add(reqId);
+      Utils.startTask(`request:${reqId}`, `「${req.name}」を承認中...`);
+      this.renderRequests();
+      try {
+        const artistId = Utils.uid("artist");
+        const driveInfo = await this.ensureArtistDriveFolder(req.name, req.requesterEmail || "", req.requesterUid);
+        if (DRIVE_UPLOAD_WEBHOOK_URL && !driveInfo) throw new Error("サーバー上の保存先を作成できませんでした。");
+        const artist = {
+          id: artistId,
+          ownerId: req.requesterUid,
+          name: req.name,
+          bio: req.bio || "",
+          photoUrl: req.photoUrl || "",
+          photoFileName: req.photoFileName || "",
+          uidFolderId: driveInfo?.uidFolderId || "",
+          artistFolderId: driveInfo?.artistFolderId || "",
+          driveFolderId: driveInfo?.folderId || "",
+          driveFolder: driveInfo?.folderPath || `ISMusic/${req.requesterUid}/${Utils.slugFolder(req.name)}/Music`,
+          createdAt: Date.now(), updatedAt: Date.now()
+        };
+        const batch = this.db.batch();
+        batch.set(this.db.collection("artists").doc(artistId), artist);
+        batch.set(this.db.collection("approvedPublishers").doc(req.requesterUid), { uid: req.requesterUid, email: req.requesterEmail, approvedAt: Date.now() }, { merge: true });
+        batch.update(this.db.collection("artistRequests").doc(reqId), { status: "approved", approvedArtistId: artistId, reviewedAt: Date.now() });
+        await batch.commit();
+        await this.pullFromFirestore();
+        Utils.finishTask(`request:${reqId}`, `「${req.name}」を承認しました`);
+      } catch (err) {
+        Utils.finishTask(`request:${reqId}`, `承認に失敗しました: ${err.message}`, true);
+        alert(`承認に失敗しました: ${err.message}`);
+      } finally {
+        this.busyRequestIds.delete(reqId);
+        this.renderRequests();
+      }
+    },
+
+    async rejectRequest(reqId) {
+      if (this.busyRequestIds.has(reqId)) return;
+      const req = AuthzPlugin.requests.find(r => r.id === reqId);
+      if (!Utils.confirmDanger(`「${req?.name || "この申請"}」を却下しますか？`, "申請者は再申請できます。")) return;
+      this.busyRequestIds.add(reqId);
+      Utils.startTask(`request:${reqId}`, "申請を却下中...");
+      this.renderRequests();
+      try {
+        await this.db.collection("artistRequests").doc(reqId).update({ status: "rejected", reviewedAt: Date.now() });
+        Utils.finishTask(`request:${reqId}`, "申請を却下しました");
+      } catch (err) {
+        Utils.finishTask(`request:${reqId}`, `却下に失敗しました: ${err.message}`, true);
+        alert(`却下に失敗しました: ${err.message}`);
+      } finally {
+        this.busyRequestIds.delete(reqId);
+        this.renderRequests();
+      }
+    },
+
+    recordPlay(trackId) {
+      if (!this.isReady || !this.auth.currentUser) return;
+      const uid = this.auth.currentUser.uid;
+      const stats = this.db.collection("playStats").doc(uid);
+      const track = this.db.collection("tracks").doc(trackId);
+      const personal = stats.collection("tracks").doc(trackId);
+      return this.db.runTransaction(async tx => {
+        const [trackDoc, statsDoc, personalDoc] = await Promise.all([tx.get(track), tx.get(stats), tx.get(personal)]);
+        if (!trackDoc.exists) throw new Error("再生する楽曲が見つかりません。");
+        const count = doc => doc.exists ? (doc.data().playCount || 0) : 0;
+        tx.set(track, { playCount: count(trackDoc) + 1 }, { merge: true });
+        tx.set(stats, { playCount: count(statsDoc) + 1, lastTrackId: trackId }, { merge: true });
+        tx.set(personal, { playCount: count(personalDoc) + 1, trackId }, { merge: true });
+      }).catch(err => {
+        console.warn("play count sync failed", err);
+        Utils.toast(`再生数を同期できません: ${err.message}`);
+      });
+    }
+  };
+
+  window.FirebaseSyncPlugin = FirebaseSyncPlugin;
+  App.hooks.onInit.push(() => FirebaseSyncPlugin.init());
+  App.init();
+})();

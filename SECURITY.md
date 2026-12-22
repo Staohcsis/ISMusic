@@ -1,0 +1,30 @@
+# 公開・運用時のセキュリティ設定
+
+## 公開してよい設定と、公開してはいけない設定
+
+- `js/config.js` の Firebase Web API キー、プロジェクトID、アプリIDは公開クライアント用です。秘密鍵ではありませんが、Google Cloud の API キー制限と Firebase Authentication の承認済みドメインを設定してください。
+- Drive API キーは公開ファイルの取得用です。必要な API と Web サイトのリファラーに制限してください。非公開ファイルの認可には使用できません。
+- サービスアカウント秘密鍵、OAuth クライアントシークレット、管理者トークン、環境固有の秘密はリポジトリに追加しないでください。公開済みの秘密情報は削除だけでなく、無効化・再発行してください。
+
+## Firestore
+
+- `firestore.rules` を本番プロジェクトへデプロイしてください。`firebase.json` はそのルールを参照します。
+- ローカルの `firestore.rules` はブラウザーから自動では読み込まれません。本番では Firebase コンソールまたは CLI で最後に公開されたルールが適用されます。CLI から公開する場合は、同じプロジェクトに対してデプロイしてください。
+- 例: `firebase deploy --only firestore:rules --project ismusic-f248a`
+- 管理者は管理者用の信頼できる環境から `admins/{uid}` を作成してください。ブラウザーから管理者を作成・変更することはできません。
+- 楽曲・アーティストはログイン済みユーザーに読み取りを許可します。アーティスト情報と曲の詳細編集は製作者本人のみ、管理者は他人の作品を削除のみできます。申請内容は本人と管理者だけが閲覧できます。
+- 再生数は `tracks/{trackId}.playCount`（曲全体）、`playStats/{uid}/tracks/{trackId}.playCount`（アカウント別・曲別）、`playStats/{uid}.playCount`（アカウント合計）に、同一トランザクションで1ずつ加算します。個人の集計は本人のみ閲覧でき、各カウンターの単独更新は禁止します。既存のローカル再生履歴は初回移行時の表示用で、過去の履歴をクラウドへ一括加算することはしません。ルールが3つの更新後の値を照合するため、クライアントは `FieldValue.increment()` ではなく、トランザクションで読み取った値に1を加えます。
+- 既存の `artists` / `tracks` に保存済みの `ownerEmail` は、必要に応じて管理者がバックアップと移行計画を作成したうえで削除してください。新規書き込みでは保存しません。
+- `userProfiles/{uid}` は本人のみ読み書きでき、カスタムアカウント画像を保存します。画像は縮小済みのデータURLに限定し、他人のプロフィール画像は取得できません。
+
+## Drive と GAS
+
+- 現在の `ISMusicConfig.driveAccess` は `public` です。画面上のログイン必須設定では、公開 Drive ファイルを保護できません。公開してよい音源・画像だけを公開し、親フォルダの権限も確認してください。
+- ログイン済みユーザー限定にする場合は、`driveAccess` を `authenticated` にし、`driveFetchProxyUrl` に HTTPS の取得プロキシを設定してください。プロキシURLは、末尾にURLエンコードしたファイルIDを連結できる形式にします。例: `https://example.com/media?fileId=`。このモードでは公開 Drive URL へフォールバックせず、設定済みプロキシにだけ `Authorization: Bearer <Firebase ID token>` を送ります。GAS の公開 Webhook をそのまま取得プロキシとして指定することはできません。プロキシは認証付きのファイル取得を実装する必要があります。
+- GAS Webhook は URL の公開だけで操作できないようにし、Firebase ID トークンの署名・有効期限・対象プロジェクトを検証してください。`ownerUid`、フォルダID、`origin` はクライアントから送られる値なので単独で信頼しないでください。操作対象の所有者と管理者権限をサーバー側で照合してください。
+- GAS 本体はこのリポジトリにはありません。取得プロキシや Webhook の実装・権限・デプロイは別途確認してください。
+
+## 検証
+
+- ブラウザーの回帰テスト: `tests/browser-tests.js`
+- Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。

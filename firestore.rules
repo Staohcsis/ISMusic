@@ -1,0 +1,157 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function admin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function artistOwner(artistId) {
+      return signedIn() && exists(/databases/$(database)/documents/artists/$(artistId))
+        && get(/databases/$(database)/documents/artists/$(artistId)).data.ownerId == request.auth.uid;
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function count(path) {
+      return exists(path) ? get(path).data.get('playCount', 0) : 0;
+    }
+
+    function countAfter(path) {
+      return existsAfter(path) ? getAfter(path).data.get('playCount', 0) : 0;
+    }
+
+    function trackPath(trackId) {
+      return /databases/$(database)/documents/tracks/$(trackId);
+    }
+
+    function personalPath(uid, trackId) {
+      return /databases/$(database)/documents/playStats/$(uid)/tracks/$(trackId);
+    }
+
+    function totalPath(uid) {
+      return /databases/$(database)/documents/playStats/$(uid);
+    }
+
+    function trackIncrement(trackId) {
+      return exists(trackPath(trackId)) && countAfter(trackPath(trackId)) == count(trackPath(trackId)) + 1;
+    }
+
+    function personalIncrement(uid, trackId) {
+      return countAfter(personalPath(uid, trackId)) == count(personalPath(uid, trackId)) + 1;
+    }
+
+    function totalIncrement(uid) {
+      return countAfter(totalPath(uid)) == count(totalPath(uid)) + 1;
+    }
+
+    function lastTrack(uid, trackId) {
+      return existsAfter(totalPath(uid)) && getAfter(totalPath(uid)).data.lastTrackId == trackId;
+    }
+
+    function trackContent() {
+      return ['id', 'ownerId', 'artistId', 'title', 'album', 'genre', 'bpm',
+        'driveFolder', 'driveFileId', 'coverFileId', 'lyricsFileId', 'trackFolderId',
+        'description', 'coverUrl', 'audioUrl', 'lyrics', 'playCount', 'createdAt',
+        'updatedAt', 'ownerEmail', 'audioFileName', 'coverFileName'];
+    }
+
+    match /admins/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      allow write: if false;
+    }
+
+    match /approvedPublishers/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      allow create, update: if admin() && request.resource.data.uid == uid;
+      allow delete: if admin() || (signedIn() && request.auth.uid == uid);
+    }
+
+    match /userProfiles/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['photoUrl', 'photoFileName', 'updatedAt'])
+        && request.resource.data.photoUrl is string
+        && request.resource.data.photoUrl.size() < 300000
+        && (request.resource.data.photoUrl == '' || request.resource.data.photoUrl.matches('data:image/(png|jpeg|webp|gif);base64,.*'));
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /artists/{artistId} {
+      allow read: if signedIn();
+      allow create: if admin() && request.resource.data.id == artistId
+        && request.resource.data.ownerId is string && request.resource.data.ownerId.size() > 0;
+      allow update: if signedIn() && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerId == resource.data.ownerId
+        && resource.data.ownerId == request.auth.uid
+        && changed().hasOnly(['name', 'bio', 'photoUrl', 'photoFileName', 'updatedAt']);
+      allow delete: if admin() || (signedIn() && resource.data.ownerId == request.auth.uid);
+    }
+
+    match /playStats/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['playCount', 'lastTrackId'])
+        && request.resource.data.lastTrackId is string
+        && totalIncrement(uid)
+        && trackIncrement(request.resource.data.lastTrackId)
+        && personalIncrement(uid, request.resource.data.lastTrackId);
+      allow delete: if signedIn() && request.auth.uid == uid;
+
+      match /tracks/{trackId} {
+        allow get, list: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['playCount', 'trackId'])
+          && request.resource.data.trackId == trackId
+          && personalIncrement(uid, trackId)
+          && totalIncrement(uid) && lastTrack(uid, trackId)
+          && trackIncrement(trackId);
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    match /artistRequests/{requestId} {
+      allow get: if signedIn() && (resource.data.requesterUid == request.auth.uid || admin());
+      allow list: if admin() || (signedIn() && resource.data.requesterUid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requesterEmail == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['requesterUid', 'requesterEmail', 'requesterName',
+          'name', 'bio', 'message', 'photoUrl', 'photoFileName', 'status', 'createdAt']);
+      allow update: if admin() && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && changed().hasOnly(['status', 'approvedArtistId', 'reviewedAt']);
+      allow delete: if admin() || (signedIn() && resource.data.requesterUid == request.auth.uid
+        && resource.data.status == 'pending');
+    }
+
+    match /tracks/{trackId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.id == trackId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.keys().hasOnly(trackContent())
+        && request.resource.data.playCount == 0
+        && (admin() || artistOwner(request.resource.data.artistId));
+      allow update: if signedIn() && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.artistId == resource.data.artistId
+        && request.resource.data.keys().hasOnly(trackContent())
+        && (
+          (changed().hasOnly(['playCount'])
+            && trackIncrement(trackId)
+            && personalIncrement(request.auth.uid, trackId)
+            && totalIncrement(request.auth.uid) && lastTrack(request.auth.uid, trackId))
+          || ((resource.data.ownerId == request.auth.uid && (admin() || artistOwner(resource.data.artistId)))
+            && !changed().hasAny(['playCount']))
+        );
+      allow delete: if admin() || (signedIn() && resource.data.ownerId == request.auth.uid);
+    }
+  }
+}

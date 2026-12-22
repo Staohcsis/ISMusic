@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ISMusic — Music Library</title>
+  <link rel="icon" id="appFavicon" type="image/png" href="./assets/app-icon-dark.png" />
+  <link rel="apple-touch-icon" href="./assets/app-icon-touch.png" />
+  <link rel="stylesheet" href="./css/app.css" />
+</head>
+<body>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/></symbol>
+    <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="icon-spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5ZM20 2v4M18 4h4"/></symbol>
+    <symbol id="icon-library" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 4v16M18 4l3 16"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="icon-artist" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6ZM8 12l3 3 5-6"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z"/></symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="icon-prev" viewBox="0 0 24 24"><path d="M5 5v14m14-14L8 12l11 7Z"/></symbol>
+    <symbol id="icon-next" viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7Z"/></symbol>
+    <symbol id="icon-lyrics" viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="icon-volume" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9ZM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6"/></symbol>
+    <symbol id="icon-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"/></symbol>
+    <symbol id="icon-repeat-one" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3M11 11l2-1v5"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/><circle cx="12" cy="12" r="4"/></symbol>
+  </svg>
+
+  <!-- Googleログイン必須ゲート -->
+  <div class="lock-gate" id="loginGate" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="lock-card">
+      <div class="lock-visual" aria-hidden="true">
+        <div class="record-disc"><span><svg class="icon"><use href="#icon-music"></use></svg></span></div>
+        <div class="visual-caption"><span>ISMusic</span><small>YOUR MUSIC. YOUR WORLD.</small></div>
+      </div>
+      <div class="lock-content">
+        <div class="brand"><img class="brand-icon" data-theme-icon src="./assets/app-icon-dark.png" alt=""><span>ISMusic</span></div>
+        <span class="eyebrow">音楽を、もっと自由に。</span>
+        <h2 id="loginTitle">好きな音を、<br>ここから。</h2>
+        <p class="hint">Googleでログインして、楽曲の検索・再生・ダウンロードを楽しめます。投稿には管理者承認済みのアーティスト登録が必要です。</p>
+        <button type="button" class="btn login-btn" id="btnGateGoogleLogin"><span class="google-mark" aria-hidden="true">G</span>Googleでログイン<svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></button>
+        <div class="login-note"><span></span>ログイン後、すぐに音楽を楽しめます。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand sidebar-brand"><img class="brand-icon" data-theme-icon src="./assets/app-icon-dark.png" alt=""><span class="brand-copy"><span>ISMusic</span><span class="brand-label">MUSIC LIBRARY</span><span class="brand-role hidden" id="brandRole"></span></span></div>
+
+      <nav class="nav-group" id="sidebarNav" aria-label="メインナビゲーション">
+        <button class="nav-btn active" data-view="home"><svg class="icon" aria-hidden="true"><use href="#icon-home"></use></svg><span>ホーム</span></button>
+        <button class="nav-btn" data-view="newReleases"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg><span>新着</span></button>
+        <button class="nav-btn" data-view="library"><svg class="icon" aria-hidden="true"><use href="#icon-library"></use></svg><span>ライブラリ</span></button>
+        <button class="nav-btn" data-view="search"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg><span>検索</span></button>
+        <div class="nav-divider"></div>
+        <button class="nav-btn hidden" id="navUploadTrack" data-view="uploadTrack"><svg class="icon" aria-hidden="true"><use href="#icon-upload"></use></svg><span>楽曲を投稿</span></button>
+        <button class="nav-btn" id="navArtistManage" data-view="registerArtist"><svg class="icon" aria-hidden="true"><use href="#icon-artist"></use></svg><span>アーティスト申請</span></button>
+        <button class="nav-btn hidden" id="navApprovals" data-view="approvals"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>承認待ち</span></button>
+        <button class="nav-btn" data-view="account"><svg class="icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>アカウント</span></button>
+      </nav>
+      <div class="auth-box" id="authBox">
+        <button class="sidebar-account" id="btnGoogleLogin" type="button"><span class="sidebar-avatar" aria-hidden="true"><img id="sidebarAvatarImage" class="hidden" alt=""><span id="sidebarAvatarInitial">G</span></span><span id="sidebarUserName">Googleでログイン</span></button>
+      </div>
+    </aside>
+
+    <main class="main-view" id="mainView">
+      <!-- 1. ホーム -->
+      <section id="view-home">
+        <div class="home-hero">
+          <div class="hero-copy">
+            <span class="eyebrow">ISMusic / DISCOVER</span>
+            <h1 class="hero-title">次に好きになる、<br>ひとつの音。</h1>
+            <p>新しいアーティストとの出会いも、いつものお気に入りも。あなたの音楽をここで。</p>
+            <div class="hero-actions">
+              <button type="button" class="btn" data-action="navigate" data-view="newReleases"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>新着を聴く</button>
+              <button type="button" class="btn btn-ghost" data-action="navigate" data-view="search"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg>検索する</button>
+            </div>
+          </div>
+          <div class="hero-art" aria-hidden="true"><div class="hero-ring"></div><img class="hero-app-icon" src="./assets/app-background.jpg" alt=""><span>PLAY IT LOUD.</span></div>
+        </div>
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">ホーム</h2>
+            <p class="page-sub">再生傾向に基づくおすすめと、人気の楽曲。</p>
+          </div>
+          <button class="btn hidden" id="btnHeaderUpload">＋ 楽曲を投稿</button>
+        </div>
+
+        <div class="section-title section-heading">
+          <div><span class="section-kicker">FOR YOU</span><span id="recTitle">あなたへのおすすめ</span></div>
+          <button type="button" class="btn btn-sm btn-ghost" id="btnShuffleRec"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>シャッフル</button>
+        </div>
+        <div class="grid-cards" id="homeRecGrid"></div>
+
+        <div class="section-title section-heading"><div><span class="section-kicker">TRENDING</span>人気の楽曲</div></div>
+        <div class="grid-cards" id="homePopularGrid"></div>
+      </section>
+
+      <!-- 2. 新着 -->
+      <section id="view-newReleases" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">新着</h1>
+            <p class="page-sub">新しく追加された楽曲。ライブラリに登録しなくてもダウンロードして再生できます</p>
+          </div>
+        </div>
+        <div class="grid-cards" id="newReleasesGrid"></div>
+      </section>
+
+      <!-- 3. ライブラリ -->
+      <section id="view-library" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">ライブラリ</h1>
+            <p class="page-sub">登録した楽曲やプレイリスト、ダウンロード済み音源を管理</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-ghost" id="btnClearAllCache">ダウンロード全削除</button>
+        </div>
+
+        <div class="lib-cats" id="libCategoryBar">
+          <button type="button" class="lib-cat-btn active" data-cat="recent">最近追加 <span>▾</span></button>
+          <button type="button" class="lib-cat-btn" data-cat="playlists">プレイリスト</button>
+          <button type="button" class="lib-cat-btn" data-cat="artists">アーティスト</button>
+          <button type="button" class="lib-cat-btn" data-cat="albums">アルバム</button>
+          <button type="button" class="lib-cat-btn" data-cat="songs">曲</button>
+          <button type="button" class="lib-cat-btn" data-cat="genres">ジャンル</button>
+          <button type="button" class="lib-cat-btn" data-cat="downloaded">ダウンロード済み</button>
+        </div>
+
+        <div id="libContent"></div>
+      </section>
+
+      <!-- 4. 検索 -->
+      <section id="view-search" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">検索</h1>
+            <p class="page-sub">曲名・アーティスト・ジャンル・BPM・歌詞から全体検索</p>
+          </div>
+        </div>
+        <div id="searchFilterBar" class="search-filters">
+          <div class="search-input"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg><input type="search" id="fQuery" placeholder="曲名・説明・歌詞・アーティストで検索" aria-label="曲名・説明・歌詞・アーティストで検索" /></div>
+          <select id="fGenre" aria-label="ジャンル"><option value="">全ジャンル</option></select>
+          <input type="number" id="fBpmMin" placeholder="BPM下限" aria-label="BPM下限" />
+          <input type="number" id="fBpmMax" placeholder="BPM上限" aria-label="BPM上限" />
+          <select id="fSort" aria-label="並び順">
+            <option value="newest">新着順</option>
+            <option value="popular">人気順</option>
+            <option value="bpmAsc">BPM 昇順</option>
+            <option value="bpmDesc">BPM 降順</option>
+            <option value="title">タイトル順</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-ghost" id="fClear">リセット</button>
+        </div>
+        <div class="grid-cards" id="searchGrid"></div>
+      </section>
+
+      <!-- 再生中・歌詞 -->
+      <section id="view-nowPlaying" class="hidden">
+        <div class="now-heading">
+          <button type="button" class="btn btn-sm btn-ghost" onclick="App.navigate(App.prevView || 'home')">← 戻る</button>
+          <span class="eyebrow">NOW PLAYING</span>
+        </div>
+        <div class="lyrics-view">
+          <div>
+            <div class="now-art" id="nowCover">No Track</div>
+            <h2 id="nowTitle" style="margin-top:16px; font-size:1.4rem;">再生中の曲はありません</h2>
+            <p id="nowArtist" style="color:var(--accent); font-weight:600; margin-top:4px;">—</p>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;" id="nowBadges"></div>
+            <p id="nowDesc" style="color:var(--text-sub); font-size:0.88rem; line-height:1.6; margin-top:14px;"></p>
+          </div>
+          <button type="button" class="btn btn-ghost now-lyrics-btn" id="btnNowLyrics"><svg class="icon" aria-hidden="true"><use href="#icon-lyrics"></use></svg><span>歌詞を表示</span></button>
+          <div class="lyrics-panel hidden" id="lyricsPanel">
+            <div class="lyrics-heading"><svg class="icon" aria-hidden="true"><use href="#icon-lyrics"></use></svg><span>歌詞</span></div>
+            <div class="lyrics-scroll" id="lyricsContainer">
+              <div class="empty">楽曲を選択すると、ここに同期歌詞が表示されます。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-account" class="hidden">
+        <div class="page-header"><div><h1 class="page-title">アカウント</h1><p class="page-sub">表示名・テーマ・再生設定を変更できます。</p></div></div>
+        <div class="form-card account-settings"><h2>この端末</h2><div id="storageStats" class="hint">保存: 計測中...</div><div id="userSub" class="hint">ログイン待機中</div><button type="button" class="btn btn-ghost" id="btnManageDevice" aria-expanded="false">端末内の楽曲を整理</button>
+          <div id="deviceManager" class="device-manager hidden">
+            <div class="device-manager-head"><label><input type="checkbox" id="deviceSelectAll"> すべて選択</label><span id="deviceSelectionCount" class="hint">0曲を選択</span></div>
+            <div id="deviceTrackList" class="device-track-list"></div>
+            <div class="device-actions"><button type="button" class="btn btn-sm" id="devicePlay" disabled>選択曲を再生</button><button type="button" class="btn btn-sm btn-ghost" id="deviceLibraryAdd" disabled>ライブラリに追加</button><button type="button" class="btn btn-sm btn-ghost" id="deviceLibraryRemove" disabled>ライブラリから削除</button><button type="button" class="btn btn-sm btn-danger" id="deviceDelete" disabled>端末から削除</button></div>
+          </div>
+        </div>
+        <form class="form-card" id="accountForm">
+          <div class="field"><label for="accountName">アカウント名</label><input id="accountName" type="text" maxlength="60" required placeholder="表示名"></div>
+          <div class="field"><label for="accountPhotoFile">アカウントアイコン</label><input id="accountPhotoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><span class="hint" id="accountPhotoStatus">画像を選択すると、右上のアイコンに反映されます。</span><img id="accountPhotoPreview" class="upload-preview hidden" alt="アカウントアイコンのプレビュー"><button type="button" class="btn btn-ghost btn-sm" id="btnRemoveAvatar">カスタム画像を削除</button></div>
+          <div style="display:flex;justify-content:flex-end;"><button class="btn" type="submit">保存</button></div>
+        </form>
+        <div class="form-card account-settings"><h2>テーマ</h2><div class="theme-options">
+          <button type="button" class="theme-option" data-theme-choice="white"><span class="theme-swatch white"></span>ホワイト</button>
+          <button type="button" class="theme-option" data-theme-choice="black"><span class="theme-swatch black"></span>ブラック</button>
+          <button type="button" class="theme-option" data-theme-choice="aqua"><span class="theme-swatch aqua"></span>アクア</button>
+        </div><p class="hint">アクアは白をベースに、ジャケットの色がにじむすりガラス調のテーマです。</p></div>
+        <div class="form-card account-settings"><h2>再生モード</h2><div class="repeat-options">
+          <button type="button" class="btn btn-ghost" data-repeat-choice="off">1回再生</button><button type="button" class="btn btn-ghost" data-repeat-choice="all">全曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="one">1曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="single">1曲だけ</button>
+        </div></div>
+        <div class="form-card account-settings"><button type="button" class="btn btn-ghost" id="btnAccountLogout">ログアウト</button></div>
+        <div class="form-card danger-zone" id="deleteAccountZone">
+          <strong>アカウント削除（危険）</strong><p class="hint">アーティスト情報・投稿楽曲・サーバー上のデータが削除されます。この操作は取り消せません。</p>
+          <div style="display:flex;justify-content:flex-end;"><button type="button" class="btn btn-danger" id="btnDeleteAccount">アカウントを削除する</button></div>
+        </div>
+      </section>
+
+      <!-- 楽曲投稿・編集 -->
+      <section id="view-uploadTrack" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">楽曲を投稿</h1>
+            <p class="page-sub">音源・ジャケット・歌詞は ISMusic/&lt;UID&gt;/&lt;アーティスト&gt;/Music/&lt;TrackID&gt;/&lt;タイトル&gt;/ に自動格納されます</p>
+          </div>
+        </div>
+        <form class="form-card" id="trackForm">
+          <div class="form-row">
+            <div class="field">
+              <label for="tTitle">タイトル *</label>
+              <input type="text" id="tTitle" required placeholder="例：Zero-Gravity Dial" />
+            </div>
+            <div class="field">
+              <label for="tArtistId">アーティスト *</label>
+              <select id="tArtistId" required></select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="field">
+              <label for="tAlbum">アルバム名（空欄なら Single）</label>
+              <input type="text" id="tAlbum" placeholder="Single" />
+            </div>
+            <div class="field">
+              <label for="tGenre">ジャンル</label>
+              <input type="text" id="tGenre" placeholder="例：Alternative Rock" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="field">
+              <label for="tBpm">BPM</label>
+              <input type="number" id="tBpm" min="1" max="400" placeholder="例：146" />
+            </div>
+            <div class="field">
+              <label for="tAudioFile">音源ファイル（WAV / M4A / MP3） *</label>
+              <input type="file" id="tAudioFile" accept="audio/*" />
+              <span class="hint" id="audioUploadHint">サーバーへ自動保管</span>
+              <span class="hint" id="tAudioSavedStatus">新規投稿では音源ファイルを選択してください。</span>
+            </div>
+          </div>
+
+          <div class="form-row hidden">
+            <input type="text" id="tDriveFileId" />
+            <input type="url" id="tAudioUrl" />
+            <input type="text" id="tDriveFolder" />
+          </div>
+
+          <div class="field">
+            <label for="tCoverFile">ジャケット画像</label>
+            <input type="file" id="tCoverFile" accept="image/*" />
+            <span class="hint" id="tCoverSavedStatus">ジャケットは未選択です。</span>
+            <img id="tCoverPreview" class="upload-preview hidden" alt="ジャケットのプレビュー" />
+          </div>
+
+          <div class="field">
+            <label for="tDesc">楽曲説明</label>
+            <textarea id="tDesc" placeholder="曲の解説やAI生成メモなど"></textarea>
+          </div>
+
+          <div class="field">
+            <label for="tLyrics">歌詞（先頭に 00.0| を書くと再生位置に合わせて自動スクロール）</label>
+            <textarea id="tLyrics" style="min-height:140px;" placeholder="00.0|イントロが鳴り響く&#10;04.5|夜の街を抜けて&#10;01:12.0|サビの歌詞"></textarea>
+          </div>
+
+          <div style="display:flex; gap:10px; justify-content:flex-end;">
+            <button type="button" class="btn btn-ghost" id="btnCancelTrack">キャンセル</button>
+            <button type="submit" class="btn" id="trackSubmitBtn">投稿する</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- アーティスト申請 / 申請済み状態 / 編集 -->
+      <section id="view-registerArtist" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title" id="artistPageTitle">アーティスト登録申請</h1>
+            <p class="page-sub" id="artistPageSub">1アカウントにつき1アーティストまで登録できます</p>
+          </div>
+        </div>
+
+        <div class="form-card hidden" id="pendingRequestCard">
+          <strong style="font-size:1.05rem;">このアカウントは申請済みです。</strong>
+          <p class="hint" style="line-height:1.6;" id="pendingRequestDetail">管理者の承認をお待ちください。</p>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:6px;">
+            <button type="button" class="btn btn-danger" id="btnCancelMyRequest">申請を取り消す</button>
+          </div>
+        </div>
+
+        <form class="form-card" id="artistForm">
+          <div class="form-row">
+            <div class="field">
+              <label for="aName">アーティスト名 *</label>
+              <input type="text" id="aName" required placeholder="例：StraightTrainBureau" />
+            </div>
+            <div class="field">
+              <label for="aPhotoFile">アーティスト写真</label>
+              <input type="file" id="aPhotoFile" accept="image/*" />
+              <span class="hint" id="aPhotoSavedStatus">写真は未選択です。</span>
+              <img id="aPhotoPreview" class="upload-preview hidden" alt="アーティスト写真のプレビュー" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="aBio">アーティスト説明</label>
+            <textarea id="aBio" placeholder="バンド構成やコンセプトなど"></textarea>
+          </div>
+          <div class="field" id="requestMsgField">
+            <label for="aRequestMsg">管理者への申請メッセージ *</label>
+            <textarea id="aRequestMsg" required placeholder="例：〇〇です！さっきLINEで話した曲の配信用にお願いします。"></textarea>
+            <span class="hint">誤承認を防ぐため、本人確認ができる一言を添えてください</span>
+          </div>
+          <div style="display:flex; gap:10px; justify-content:flex-end;">
+            <button type="button" class="btn btn-ghost" onclick="App.navigate('library')">キャンセル</button>
+            <button type="submit" class="btn" id="artistSubmitBtn">管理者へ申請する</button>
+          </div>
+        </form>
+
+      </section>
+
+      <!-- 管理者: 承認待ち -->
+      <section id="view-approvals" class="hidden">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">アーティスト承認待ち</h1>
+            <p class="page-sub">承認すると ISMusic/&lt;UID&gt;/&lt;アーティスト&gt;/Music を自動作成し、配信を有効化します</p>
+          </div>
+        </div>
+        <div id="approvalList" style="display:flex;flex-direction:column;gap:12px;"></div>
+      </section>
+    </main>
+  </div>
+
+  <button type="button" class="header-account hidden" id="btnMobileLogout" aria-label="アカウント設定">
+    <span id="headerUserName">アカウント</span><span class="header-avatar" aria-hidden="true"><img id="headerAvatarImage" class="hidden" alt=""><span id="headerAvatarInitial">G</span></span>
+  </button>
+
+  <div class="context-menu hidden" id="trackMenu"></div>
+  <div class="toast hidden" id="toastEl" role="status" aria-live="polite"></div>
+
+  <footer class="player-bar">
+    <div class="player-info" id="playerInfo" role="button" tabindex="0" aria-label="再生中の曲を開く">
+      <div class="player-thumb" id="pThumb">—</div>
+      <div style="min-width:0;">
+        <div id="pTitle" style="font-size:0.9rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">未選択</div>
+        <div id="pArtist" style="font-size:0.78rem; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">—</div>
+      </div>
+    </div>
+
+    <div class="player-controls">
+      <div class="ctrl-btns">
+        <button class="icon-btn" id="btnPrev" title="前の曲" aria-label="前の曲"><svg class="icon" aria-hidden="true"><use href="#icon-prev"></use></svg></button>
+        <button class="play-btn" id="btnPlay" title="再生 / 一時停止" aria-label="再生"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
+        <button class="icon-btn" id="btnNext" title="次の曲" aria-label="次の曲"><svg class="icon" aria-hidden="true"><use href="#icon-next"></use></svg></button>
+      </div>
+      <div class="seek-row">
+        <span id="timeCur">0:00</span>
+        <input type="range" id="seekBar" min="0" max="100" value="0" step="0.1" aria-label="再生位置" />
+        <span id="timeDur">0:00</span>
+      </div>
+    </div>
+
+    <div class="player-right">
+      <button class="btn btn-sm btn-ghost" id="btnLyrics"><svg class="icon" aria-hidden="true"><use href="#icon-lyrics"></use></svg>歌詞</button>
+      <button class="btn btn-sm btn-ghost repeat-btn" id="btnRepeat" title="1回再生" aria-label="1回再生"><svg class="icon" aria-hidden="true"><use href="#icon-repeat"></use></svg><span>1回再生</span></button>
+      <svg class="icon volume-icon" aria-hidden="true"><use href="#icon-volume"></use></svg>
+      <input type="range" id="volBar" min="0" max="1" step="0.01" value="0.8" title="音量" aria-label="音量" />
+    </div>
+  </footer>
+
+  <div class="mini-player hidden" id="miniPlayer" role="button" tabindex="0" aria-label="再生中の曲を展開">
+    <div class="mini-thumb" id="miniThumb">—</div><div class="mini-info"><strong id="miniTitle">未選択</strong><span id="miniArtist">—</span></div>
+    <button type="button" class="play-btn" id="miniPlay" aria-label="再生"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
+  </div>
+
+  <nav class="mobile-nav" id="mobileNav" aria-label="モバイルナビゲーション">
+    <button class="nav-btn active" data-view="home"><svg class="icon" aria-hidden="true"><use href="#icon-home"></use></svg><span>ホーム</span></button>
+    <button class="nav-btn" data-view="newReleases"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg><span>新着</span></button>
+    <button class="nav-btn" data-view="library"><svg class="icon" aria-hidden="true"><use href="#icon-library"></use></svg><span>ライブラリ</span></button>
+    <button class="nav-btn" data-view="search"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg><span>検索</span></button>
+    <button class="nav-btn hidden" id="mobileRoleTab" data-view="account"><svg class="icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>アカウント</span></button>
+  </nav>
+
+  <audio id="audioEl"></audio>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/store.js"></script>
+  <script src="./js/utils.js"></script>
+  <script src="./js/storage.js"></script>
+  <script src="./js/app.js"></script>
+  <script src="./js/preferences.js"></script>
+  <script src="./js/plugins.js"></script>
+  <script src="./js/upload.js"></script>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="./js/firebase-sync.js"></script>
+</body>
+</html>
