@@ -3,7 +3,8 @@
 ## 公開してよい設定と、公開してはいけない設定
 
 - `js/config.js` の Firebase Web API キー、プロジェクトID、アプリIDは公開クライアント用です。秘密鍵ではありませんが、Google Cloud の API キー制限と Firebase Authentication の承認済みドメインを設定してください。
-- 公開サイトの送信元 `staohcsis.github.io` は Firebase Authentication の承認済みドメインに登録済みです。友達だけが Google の同意画面で止まる場合は、Google Cloud の OAuth 同意画面がテスト中でないか、対象ユーザーがテストユーザーに登録されているかを確認してください。モバイルではリダイレクト方式を標準にし、ポップアップが開かない場合の切り替えボタンも用意しています。
+- 公開サイトの送信元 `staohcsis.github.io` は Firebase Authentication の承認済みドメインに登録済みです。友達だけが Google の同意画面で止まる場合は、Google Cloud の OAuth 同意画面がテスト中でないか、対象ユーザーがテストユーザーに登録されているかを確認してください。
+- GitHub Pages は Firebase Hosting ではないため、標準の Google ログインはモバイルを含めポップアップを使用します。`authDomain` が別オリジンのままリダイレクトを使うと、第三者ストレージを制限するブラウザーで認証後にログイン画面へ戻ることがあります。ポップアップが開かない場合はブラウザーの設定を確認するか、アプリ内ブラウザーではなく Safari / Chrome で公開サイトを開いてください。`ISMusicConfig.authRedirectEnabled` は通常 `false` のままにし、同一オリジンで Firebase 認証ヘルパーを配信するプロキシ・静的ホスティングと、対応する `authDomain`・OAuth リダイレクトURIを設定した場合にのみ `true` にしてください。詳細は [Firebase のリダイレクト認証のベストプラクティス](https://firebase.google.com/docs/auth/web/redirect-best-practices) を参照してください。
 - Drive API キーは公開ファイルの取得用です。必要な API と Web サイトのリファラーに制限してください。非公開ファイルの認可には使用できません。
 - サービスアカウント秘密鍵、OAuth クライアントシークレット、管理者トークン、環境固有の秘密はリポジトリに追加しないでください。公開済みの秘密情報は削除だけでなく、無効化・再発行してください。
 
@@ -31,4 +32,5 @@
 ## 検証
 
 - ブラウザーの回帰テスト: `tests/browser-tests.js`
+- Google ログインフローの回帰テスト: `node tests/auth-flow.test.cjs`
 - Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。

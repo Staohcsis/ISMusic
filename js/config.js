@@ -6,6 +6,7 @@ const ISMusicConfig = {
   appVersion: "1.1.0",
   publicAppUrl: "https://staohcsis.github.io/ISMusic/",
   mobileLayoutQuery: "(max-width: 1100px)",
+  authRedirectEnabled: false,
   driveTimeoutMs: 25000,
   maxAudioUploadBytes: 100 * 1024 * 1024,
   maxFirestoreCoverLen: 700000,

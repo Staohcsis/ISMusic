@@ -101,57 +101,70 @@
       this.bindArtistSubmit();
       this.bindDeleteAccount();
       if (window.location.protocol !== "file:") {
-        Promise.resolve(this.auth.getRedirectResult?.()).catch(err => {
-          if (err.code !== "auth/no-auth-event") this.showAuthError(err);
+        Promise.resolve().then(() => this.auth.getRedirectResult?.()).then(result => {
+          this.applyAuthResult(result);
+        }).catch(err => {
+          if (err?.code !== "auth/no-auth-event") this.showAuthError(err);
         });
       }
-      this.auth.onAuthStateChanged(async (user) => {
-        const version = ++this.authVersion;
-        const gate = document.getElementById("loginGate");
-        if (!user) {
-          Utils.finishTask("catalog-sync");
-          this.unsubscribeCatalog();
-          this.unsubscribePersonalPlays();
-          Store.setUser(null);
-          AuthzPlugin.isAdminUser = false;
-          AuthzPlugin.approvedUids.clear();
-          AuthzPlugin.requests = [];
-          AuthzPlugin.applyRoleUI();
-          this.updateAuthUI(null);
-          gate?.classList.remove("hidden");
-          if (AuthzPlugin.reqUnsub) { AuthzPlugin.reqUnsub(); AuthzPlugin.reqUnsub = null; }
-          document.getElementById("navApprovals")?.classList.add("hidden");
-          document.getElementById("btnMobileLogout")?.classList.add("hidden");
-          App.renderAll();
-          return;
-        }
-        Store.setUser({
-          uid: user.uid,
-          displayName: user.displayName || user.email,
-          email: user.email,
-          photoURL: user.photoURL || ""
-        });
-        this.loadUserProfile(user.uid);
-        this.updateAuthUI(Store.state.currentUser);
-        gate?.classList.add("hidden");
+      this.auth.onAuthStateChanged(user => this.handleAuthState(user));
+    },
+
+    applyAuthResult(result) {
+      const user = result?.user;
+      if (user && (Store.state.currentUser?.uid !== user.uid || !document.getElementById("loginGate")?.classList.contains("hidden"))) {
+        return this.handleAuthState(user);
+      }
+    },
+
+    async handleAuthState(user) {
+      if (!user && this.auth?.currentUser) user = this.auth.currentUser;
+      const gate = document.getElementById("loginGate");
+      if (user && Store.state.currentUser?.uid === user.uid && gate?.classList.contains("hidden")) return;
+      const version = ++this.authVersion;
+      if (!user) {
+        Utils.finishTask("catalog-sync");
         this.unsubscribeCatalog();
         this.unsubscribePersonalPlays();
-        try {
-          Utils.startTask("catalog-sync", "楽曲・アーティスト情報を同期中...");
-          const adminDoc = await this.db.collection("admins").doc(user.uid).get().catch(err => { console.warn("admin lookup failed", err); return null; });
-          if (version !== this.authVersion) return;
-          AuthzPlugin.isAdminUser = Boolean(adminDoc && adminDoc.exists);
-          await this.pullFromFirestore();
-          if (version !== this.authVersion) return;
-          this.subscribeApprovalRequests();
-          this.subscribeCatalog();
-          this.subscribePersonalPlays(user.uid);
-          Utils.finishTask("catalog-sync");
-        } catch (err) {
-          console.error("Firestore sync failed", err);
-          if (version === this.authVersion) Utils.finishTask("catalog-sync", `同期できません: ${err.message}`, true);
-        }
+        Store.setUser(null);
+        AuthzPlugin.isAdminUser = false;
+        AuthzPlugin.approvedUids.clear();
+        AuthzPlugin.requests = [];
+        AuthzPlugin.applyRoleUI();
+        this.updateAuthUI(null);
+        gate?.classList.remove("hidden");
+        if (AuthzPlugin.reqUnsub) { AuthzPlugin.reqUnsub(); AuthzPlugin.reqUnsub = null; }
+        document.getElementById("navApprovals")?.classList.add("hidden");
+        document.getElementById("btnMobileLogout")?.classList.add("hidden");
+        App.renderAll();
+        return;
+      }
+      Store.setUser({
+        uid: user.uid,
+        displayName: user.displayName || user.email,
+        email: user.email,
+        photoURL: user.photoURL || ""
       });
+      this.loadUserProfile(user.uid);
+      this.updateAuthUI(Store.state.currentUser);
+      gate?.classList.add("hidden");
+      this.unsubscribeCatalog();
+      this.unsubscribePersonalPlays();
+      try {
+        Utils.startTask("catalog-sync", "楽曲・アーティスト情報を同期中...");
+        const adminDoc = await this.db.collection("admins").doc(user.uid).get().catch(err => { console.warn("admin lookup failed", err); return null; });
+        if (version !== this.authVersion) return;
+        AuthzPlugin.isAdminUser = Boolean(adminDoc && adminDoc.exists);
+        await this.pullFromFirestore();
+        if (version !== this.authVersion) return;
+        this.subscribeApprovalRequests();
+        this.subscribeCatalog();
+        this.subscribePersonalPlays(user.uid);
+        Utils.finishTask("catalog-sync");
+      } catch (err) {
+        console.error("Firestore sync failed", err);
+        if (version === this.authVersion) Utils.finishTask("catalog-sync", `同期できません: ${err.message}`, true);
+      }
     },
 
     async loadUserProfile(uid) {
@@ -268,13 +281,22 @@
           App.navigate("account");
           return;
         }
+        if (btn.id === "btnGateRedirectLogin" && !ISMusicConfig.authRedirectEnabled) {
+          this.showAuthHelp();
+        }
         await Utils.withButtonLock(btn, "Googleログインを確認中...", async () => {
           if (this.auth.currentUser) {
-            if (btn.id === "btnGateGoogleLogin") return;
+            if (btn.id === "btnGateGoogleLogin" || btn.id === "btnGateRedirectLogin") {
+              this.applyAuthResult({ user: this.auth.currentUser });
+              return;
+            }
             App.navigate("account");
           }
           else {
-            try { await this.signIn({ redirect: btn.id === "btnGateRedirectLogin" ? true : undefined }); }
+            try {
+              const result = await this.signIn({ redirect: btn.id === "btnGateRedirectLogin" && ISMusicConfig.authRedirectEnabled });
+              this.applyAuthResult(result);
+            }
             catch (err) { this.showAuthError(err); }
           }
         });
@@ -282,7 +304,7 @@
       btns.forEach(btn => btn.addEventListener("click", () => loginAction(btn)));
     },
 
-    async signIn({ redirect = window.matchMedia(ISMusicConfig.mobileLayoutQuery).matches } = {}) {
+    async signIn({ redirect = false } = {}) {
       const provider = new firebase.auth.GoogleAuthProvider();
       if (redirect) return this.auth.signInWithRedirect(provider);
       let timer;
@@ -292,11 +314,16 @@
           new Promise((resolve, reject) => { timer = setTimeout(() => reject({ code: "auth/popup-timeout" }), 90000); })
         ]);
       } catch (err) {
-        if (["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/web-storage-unsupported"].includes(err.code)) {
+        if (ISMusicConfig.authRedirectEnabled && ["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/web-storage-unsupported"].includes(err.code)) {
           return this.auth.signInWithRedirect(provider);
         }
         throw err;
       } finally { clearTimeout(timer); }
+    },
+
+    showAuthHelp() {
+      const hint = document.getElementById("loginAuthHint");
+      if (hint) hint.textContent = "ログイン画面が開かない場合は、ブラウザーのポップアップを許可してください。アプリ内で開いている場合は、SafariまたはChromeで開き直してください。";
     },
 
     authErrorMessage(err) {
@@ -309,9 +336,10 @@
         "auth/admin-restricted-operation": "このアカウントではログインが制限されています。管理者にFirebaseの設定を確認してもらってください。",
         "auth/popup-closed-by-user": "ログインがキャンセルされました。再度お試しください。",
         "auth/cancelled-popup-request": "別のログイン処理が進行中です。画面を確認して再度お試しください。",
-        "auth/popup-blocked": "ログイン画面を開けませんでした。「ログイン画面が開かない場合はこちら」からお試しください。",
-        "auth/popup-timeout": "ログイン画面から戻れませんでした。「ログイン画面が開かない場合はこちら」から再度お試しください。",
-        "auth/operation-not-supported-in-this-environment": "このブラウザではポップアップ認証を使えません。「ログイン画面が開かない場合はこちら」からお試しください。",
+        "auth/popup-blocked": "ログイン画面が開けませんでした。ブラウザーのポップアップを許可するか、アプリ内で開いている場合はSafariまたはChromeで開き直してください。",
+        "auth/popup-timeout": "ログイン画面から戻れませんでした。ブラウザーのポップアップを許可するか、SafariまたはChromeで開き直して再度お試しください。",
+        "auth/operation-not-supported-in-this-environment": "このブラウザではポップアップ認証を使えません。SafariまたはChromeで公開サイトを開き直してください。",
+        "auth/web-storage-unsupported": "このブラウザではログイン情報を保存できません。Cookieやサイトデータを許可するか、SafariまたはChromeで開き直してください。",
         "auth/network-request-failed": "ネットワーク接続を確認して、再度ログインしてください。",
         "auth/access-denied": "Google側でアクセスが拒否されました。管理者にOAuth同意画面の公開状態とテストユーザー設定を確認してもらってください。",
         "auth/user-disabled": "このアカウントは無効です。管理者に確認してください。"
@@ -321,7 +349,7 @@
 
     showAuthError(err) {
       const message = this.authErrorMessage(err);
-      const hint = document.getElementById("loginGate")?.querySelector(".hint");
+      const hint = document.getElementById("loginAuthHint");
       if (hint) hint.textContent = message;
       Utils.toast(message, { type: "error" });
     },

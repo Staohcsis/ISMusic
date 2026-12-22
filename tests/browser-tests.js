@@ -348,25 +348,32 @@ window.runISMusicTests = async () => {
       assert(alerts.some(message => message.includes("auth failed")), "deletion failure hidden");
     });
 
-    await test("Google login falls back to redirect and explains auth errors", async () => {
+    await test("Google login uses popup on mobile and only redirects when supported", async () => {
       if (!window.FirebaseSyncPlugin || !window.firebase?.auth?.GoogleAuthProvider) return;
       const plugin = window.FirebaseSyncPlugin, auth = plugin.auth;
+      const redirectEnabled = ISMusicConfig.authRedirectEnabled;
       try {
         const calls = [];
+        ISMusicConfig.authRedirectEnabled = false;
         plugin.auth = {
           signInWithPopup: async () => { calls.push("popup"); return "ok"; },
           signInWithRedirect: async () => { calls.push("redirect"); return "redirect"; }
         };
-        assert(await plugin.signIn({ redirect: false }) === "ok" && calls.includes("popup"), "popup login missing");
+        assert(await plugin.signIn() === "ok" && calls.includes("popup"), "default popup login missing");
         calls.length = 0;
         plugin.auth.signInWithPopup = async () => { throw { code: "auth/popup-blocked" }; };
-        assert(await plugin.signIn({ redirect: false }) === "redirect" && calls.includes("redirect"), "blocked popup did not fall back");
+        let blocked = false;
+        try { await plugin.signIn(); } catch (err) { blocked = err.code === "auth/popup-blocked"; }
+        assert(blocked && calls.length === 0, "blocked popup redirected on an unsupported origin");
+        assert(plugin.authErrorMessage({ code: "auth/popup-blocked" }).includes("Safari"), "popup help missing");
+        ISMusicConfig.authRedirectEnabled = true;
+        assert(await plugin.signIn() === "redirect" && calls.includes("redirect"), "configured blocked popup did not fall back");
         calls.length = 0;
         await plugin.signIn({ redirect: true });
         assert(calls.join(",") === "redirect", "explicit redirect did not bypass popup");
         assert(plugin.authErrorMessage({ code: "auth/access-denied" }).includes("OAuth"), "OAuth consent error not explained");
         assert(document.getElementById("btnGateRedirectLogin"), "redirect fallback button missing");
-      } finally { plugin.auth = auth; }
+      } finally { plugin.auth = auth; ISMusicConfig.authRedirectEnabled = redirectEnabled; }
     });
 
     await test("catalog updates arrive live and preserve selected track", () => {
