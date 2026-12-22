@@ -158,6 +158,21 @@ const Store = {
   getArtist(id) {
     return this.state.artists.find(a => a.id === id) || { name: "Unknown Artist", bio: "", photoUrl: "", ownerId: "" };
   },
+  albumTracks(track) {
+    if (!track) return [];
+    const album = track.album || "Single";
+    if (album === "Single") return [track];
+    const tracks = this.state.tracks.filter(t => t.artistId === track.artistId && (t.album || "Single") === album);
+    if (!tracks.some(t => t.id === track.id)) tracks.push(track);
+    return tracks
+      .sort((a, b) => {
+        const an = Number(a.trackNumber) || null, bn = Number(b.trackNumber) || null;
+        if (an && bn && an !== bn) return an - bn;
+        if (an && !bn) return -1;
+        if (!an && bn) return 1;
+        return String(a.title || "").localeCompare(String(b.title || ""), "ja");
+      });
+  },
   uniqueTracks(tracks) {
     const unique = new Map();
     for (const track of tracks) {

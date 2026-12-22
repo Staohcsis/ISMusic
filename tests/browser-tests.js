@@ -25,7 +25,8 @@ window.runISMusicTests = async () => {
     idToken: EditAndStampPlugin.getFirebaseIdToken,
     preferenceUid: Preferences.uid, theme: Preferences.theme, repeat: Preferences.repeat, profile: Preferences.profileName, coverColor: Preferences.coverColor, preferenceWrite: Preferences.write,
     profilePhoto: Preferences.profilePhoto, profilePhotoName: Preferences.profilePhotoName, avatarPreview: Preferences.avatarPreviewUrl, removeAvatar: Preferences.removeAvatar,
-    lyricsOpen: App.lyricsOpen, roleHidden: document.getElementById("mobileRoleTab")?.classList.contains("hidden")
+    lyricsOpen: App.lyricsOpen, detailTrackId: App.detailTrackId, detailPrevView: App.detailPrevView, roleHidden: document.getElementById("mobileRoleTab")?.classList.contains("hidden"),
+    view: document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)")?.id.replace("view-", "") || "home"
   };
   const legacy = localStorage.getItem(Store.LEGACY_OWNER_KEY);
   const testUsers = ["ismusic_test_a", "ismusic_test_b"];
@@ -489,11 +490,10 @@ window.runISMusicTests = async () => {
       App.renderHome();
       const card = document.querySelector(".track-card");
       assert(getComputedStyle(card).backdropFilter === "none", "scrolling card still blurs");
-      const buttons = [...card.querySelectorAll(".card-actions button")];
-      const widths = buttons.map(button => button.getBoundingClientRect().width);
-      assert(Math.abs(widths[0] - widths[2]) < 1 && widths[1] > widths[0], "play button does not use remaining space");
-      assert(Math.abs(buttons[0].getBoundingClientRect().height - widths[0]) < 1, "side button is not square");
-      assert(getComputedStyle(buttons[1]).display === "flex" && getComputedStyle(buttons[1]).flexDirection === "row", "play icon and label are not horizontal");
+      assert(!card.querySelector(".card-actions"), "old bottom controls remain");
+      const play = card.querySelector(".cover-wrap .card-play");
+      assert(play && getComputedStyle(play).borderRadius === "50%", "artwork play button is not round");
+      assert(getComputedStyle(play).opacity === "1", "artwork play button is hidden");
       const menu = document.getElementById("trackMenu");
       assert(getComputedStyle(menu).backdropFilter.includes("blur"), "menu lacks glass effect");
       assert(getComputedStyle(menu).backgroundColor.startsWith("rgba") && Number(getComputedStyle(menu).backgroundColor.split(",")[3].replace(")", "")) >= 0.85, "menu is too transparent");
@@ -501,7 +501,7 @@ window.runISMusicTests = async () => {
     });
 
     await test("text buttons retain horizontal padding outside icon-only controls", () => {
-      const buttons = [...document.querySelectorAll(".btn")].filter(button => !button.closest(".card-actions"));
+      const buttons = [...document.querySelectorAll(".btn")].filter(button => !button.classList.contains("detail-icon-btn") && !button.closest(".now-options"));
       assert(buttons.length > 0, "buttons missing");
       assert(buttons.every(button => {
         const style = getComputedStyle(button);
@@ -611,21 +611,121 @@ window.runISMusicTests = async () => {
     await test("lyrics stay hidden until explicitly opened", () => {
       App.setLyricsVisible(false);
       assert(document.getElementById("lyricsPanel").classList.contains("hidden"), "lyrics visible by default");
+      assert(!document.getElementById("nowCover").classList.contains("hidden"), "art hidden by default");
       App.setLyricsVisible(true);
       assert(!document.getElementById("lyricsPanel").classList.contains("hidden"), "lyrics button did not reveal lyrics");
+      assert(document.getElementById("nowCover").classList.contains("hidden"), "art not replaced by lyrics");
       App.setLyricsVisible(false);
     });
 
-    await test("track controls use plus, play, and download/delete icons", () => {
+    await test("track cards open details and mobile player opens as a sheet", async () => {
+      const navigate = App.navigate;
+      state.tracks = [a, b];
+      App.navigate = original.navigate;
+      original.navigate.call(App, "home");
+      App.openTrackDetail(a.id);
+      assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "track details not opened");
+      assert(document.getElementById("detailTitle").textContent === a.title, "wrong detail track");
+      App.navigate("nowPlaying");
+      await new Promise(resolve => setTimeout(resolve, 50));
+      assert(document.body.classList.contains("player-expanded"), "player sheet not opened");
+      assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "underlying detail hidden");
+      App.closeNowPlaying();
+      await new Promise(resolve => setTimeout(resolve, 350));
+      assert(document.getElementById("view-nowPlaying").classList.contains("hidden"), "player sheet not closed");
+      App.navigate = navigate;
+    });
+
+    await test("mobile tabs and mini player use matching pill shapes", () => {
+      if (!matchMedia("(max-width: 820px)").matches) return;
+      assert(getComputedStyle(document.getElementById("mobileNav")).borderRadius === "999px", "tab shape not pill");
+      assert(getComputedStyle(document.getElementById("miniPlayer")).borderRadius === "999px", "mini player shape not pill");
+      const hidden = document.getElementById("miniPlayer").classList.contains("hidden");
+      document.getElementById("miniPlayer").classList.remove("hidden");
+      const mini = document.getElementById("miniPlayer").getBoundingClientRect();
+      const nav = document.getElementById("mobileNav").getBoundingClientRect();
+      assert(nav.top - mini.bottom >= 9, "mini player and tabs touch");
+      assert(document.getElementById("miniNext").previousElementSibling.id === "miniPlay", "mini next button is not to the right of play");
+      document.getElementById("miniPlayer").classList.toggle("hidden", hidden);
+    });
+
+    await test("track cards put play on artwork and keep library and download in the menu", () => {
       const library = state.myLibraryIds;
       state.myLibraryIds = [];
       const html = App.trackCardHtml(a, 0);
-      assert(html.includes('data-action="library"') && html.includes('data-action="card-play"') && html.includes('data-action="download"'), "track actions missing");
-      assert(html.includes("#icon-plus"), "library plus missing");
+      assert(html.includes('data-action="card-play"') && !html.includes("card-actions"), "card play not moved to artwork");
+      const button = document.createElement("button");
+      document.body.appendChild(button);
+      TrackMenu.open({ currentTarget: button }, a.id, button);
+      assert(TrackMenu.el.querySelector('[data-act="lib"]') && TrackMenu.el.querySelector('[data-act="save"]'), "menu actions missing");
       StorageEngine.savedIds.add(a.id);
-      assert(App.trackCardHtml(a, 0).includes('data-action="remove-cache"'), "download delete action missing");
+      TrackMenu.open({ currentTarget: button }, a.id, button);
+      assert(TrackMenu.el.querySelector('[data-act="removeCache"]'), "download delete action missing");
+      button.remove();
+      TrackMenu.el.classList.add("hidden");
       StorageEngine.savedIds.delete(a.id);
       state.myLibraryIds = library;
+    });
+
+    await test("now playing keeps only title and artist metadata and equal icon controls", () => {
+      assert(!document.getElementById("nowBadges") && !document.getElementById("nowDesc"), "detail metadata remains in player");
+      const lyrics = document.getElementById("btnNowLyrics"), repeat = document.getElementById("nowRepeat");
+      assert(lyrics.querySelector("span").classList.contains("sr-only"), "lyrics label is visible");
+      const a = getComputedStyle(lyrics), b = getComputedStyle(repeat);
+      assert(a.width === b.width && a.height === b.height && a.padding === b.padding, "lyrics and repeat controls differ");
+      const panel = getComputedStyle(document.getElementById("lyricsPanel"));
+      assert(panel.borderTopWidth === "0px" && panel.paddingTop === "10px" && panel.backgroundColor === "rgba(0, 0, 0, 0)", "lyrics panel is not borderless and blended");
+    });
+
+    await test("album tracks sort by number then Japanese title and detail shows duration and menu", () => {
+      const tracks = state.tracks;
+      try {
+        state.tracks = [
+          { ...a, title: "か", trackNumber: null },
+          { ...b, title: "あ", album: "A", duration: 125 },
+          { id: "audit-c", title: "さ", artistId: a.artistId, album: "A", trackNumber: 2 },
+          { id: "audit-d", title: "別", artistId: "other", album: "A", trackNumber: 1 }
+        ];
+        assert(Store.albumTracks(state.tracks[0]).map(t => t.id).join(",") === "audit-c,audit-b,audit-a", "album order incorrect");
+        App.detailTrackId = a.id; App.renderTrackDetail();
+        const rows = [...document.querySelectorAll("#detailTracks .album-track")];
+        assert(rows.length === 3 && rows[1].textContent.includes("2:05") && rows[1].querySelector('[data-action="menu"]'), "track row missing duration or menu");
+        assert(document.getElementById("detailLibrary").querySelector("svg") && document.getElementById("detailDownload").querySelector("svg"), "detail actions are not icon-only");
+        assert(getComputedStyle(document.getElementById("detailLibrary")).color === getComputedStyle(document.getElementById("detailDownload")).color, "detail action colors differ");
+        assert(document.getElementById("tTrackNumber").min === "1" && document.getElementById("tTrackNumber").max === "999", "track number input missing");
+        assert(Store.albumTracks({ ...a, album: "Single" }).length === 1, "singles were grouped");
+      } finally { state.tracks = tracks; }
+    });
+
+    await test("media session exposes title, artist, artwork and transport actions", () => {
+      if (!("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
+      const artists = state.artists;
+      const step = App.stepTrack, navigate = App.navigate;
+      try {
+        state.artists = [{ id: "audit-artist", name: "Artist" }];
+        const track = { ...a, coverUrl: "https://example.test/cover.jpg" };
+        App.updateMediaSession(track);
+        const meta = navigator.mediaSession.metadata;
+        assert(meta.title === track.title && meta.artist === "Artist" && meta.artwork[0].src === track.coverUrl, "media metadata missing");
+        assert(typeof navigator.mediaSession.setActionHandler === "function", "media actions unavailable");
+        const calls = [];
+        App.stepTrack = delta => calls.push(delta);
+        App.navigate = () => calls.push("open");
+        document.getElementById("miniNext").click();
+        assert(calls.join(",") === "1", "mini next did not advance without opening player");
+      } finally { state.artists = artists; App.stepTrack = step; App.navigate = navigate; }
+    });
+
+    await test("uploaded audio metadata provides track duration", async () => {
+      const data = new Uint8Array(8044);
+      const view = new DataView(data.buffer);
+      const text = (offset, value) => [...value].forEach((char, index) => data[offset + index] = char.charCodeAt(0));
+      text(0, "RIFF"); view.setUint32(4, 8036, true); text(8, "WAVE"); text(12, "fmt ");
+      view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, 8000, true); view.setUint32(28, 8000, true); view.setUint16(32, 1, true); view.setUint16(34, 8, true);
+      text(36, "data"); view.setUint32(40, 8000, true); data.fill(128, 44);
+      const duration = await Utils.audioDuration(new Blob([data], { type: "audio/wav" }));
+      assert(duration === 1, "audio duration was not read");
     });
 
     await test("dangerous actions require two confirmations", () => {
@@ -719,6 +819,7 @@ window.runISMusicTests = async () => {
     App.queue = original.queue; App.currentTrackId = original.current; App.playRequest = original.request;
     App.preview = original.preview; App.playCounted = original.counted; App.activeLibCat = original.category;
     App.lyricsOpen = original.lyricsOpen;
+    App.detailTrackId = original.detailTrackId; App.detailPrevView = original.detailPrevView;
     Preferences.uid = original.preferenceUid; Preferences.theme = original.theme; Preferences.repeat = original.repeat; Preferences.profileName = original.profile; Preferences.coverColor = original.coverColor; Preferences.write = original.preferenceWrite; Preferences.applyTheme();
     Preferences.profilePhoto = original.profilePhoto; Preferences.profilePhotoName = original.profilePhotoName; Preferences.avatarPreviewUrl = original.avatarPreview; Preferences.removeAvatar = original.removeAvatar; Preferences.syncHeader(state.currentUser); Preferences.syncAvatarPreview();
     document.getElementById("mobileRoleTab")?.classList.toggle("hidden", original.roleHidden);
@@ -744,6 +845,7 @@ window.runISMusicTests = async () => {
     for (const [key, value] of savedPersonal) if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
     if (legacy === null) localStorage.removeItem(Store.LEGACY_OWNER_KEY); else localStorage.setItem(Store.LEGACY_OWNER_KEY, legacy);
     App.renderAll();
+    original.navigate.call(App, original.view);
   }
   return results;
 };

@@ -93,6 +93,8 @@ test("catalog requires authentication and owner data cannot be changed by strang
   assert.equal((await request("PATCH", "tracks/public", { ownerId: "listener" }, "publisher", ["ownerId"])).status, 403);
   assert.equal((await request("PATCH", "tracks/public", { title: "Owner edit" }, "publisher", ["title"])).status, 200);
   assert.equal((await request("PATCH", "tracks/public", { audioFileName: "song.wav", coverFileName: "cover.png" }, "publisher", ["audioFileName", "coverFileName"])).status, 200);
+  assert.equal((await request("PATCH", "tracks/public", { trackNumber: 2, duration: 125 }, "publisher", ["trackNumber", "duration"])).status, 200);
+  assert.equal((await request("PATCH", "tracks/public", { trackNumber: 0 }, "publisher", ["trackNumber"])).status, 403);
   assert.equal((await request("PATCH", "tracks/public", { title: "Admin edit" }, "admin", ["title"])).status, 403);
   assert.equal((await request("PATCH", "artists/artist-owner", { name: "Hacked" }, "listener", ["name"])).status, 403);
   assert.equal((await request("PATCH", "artists/artist-owner", { name: "Owner edit" }, "publisher", ["name"])).status, 200);

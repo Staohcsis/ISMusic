@@ -58,7 +58,14 @@ service cloud.firestore {
       return ['id', 'ownerId', 'artistId', 'title', 'album', 'genre', 'bpm',
         'driveFolder', 'driveFileId', 'coverFileId', 'lyricsFileId', 'trackFolderId',
         'description', 'coverUrl', 'audioUrl', 'lyrics', 'playCount', 'createdAt',
-        'updatedAt', 'ownerEmail', 'audioFileName', 'coverFileName'];
+        'updatedAt', 'ownerEmail', 'audioFileName', 'coverFileName', 'trackNumber', 'duration'];
+    }
+
+    function trackMetadata() {
+      return (request.resource.data.get('trackNumber', null) == null
+          || (request.resource.data.trackNumber is int && request.resource.data.trackNumber > 0 && request.resource.data.trackNumber <= 999))
+        && (request.resource.data.get('duration', null) == null
+          || (request.resource.data.duration is number && request.resource.data.duration >= 0));
     }
 
     match /admins/{uid} {
@@ -137,6 +144,7 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.id == trackId
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.keys().hasOnly(trackContent())
+        && trackMetadata()
         && request.resource.data.playCount == 0
         && (admin() || artistOwner(request.resource.data.artistId));
       allow update: if signedIn() && request.resource.data.id == resource.data.id
@@ -149,7 +157,7 @@ service cloud.firestore {
             && personalIncrement(request.auth.uid, trackId)
             && totalIncrement(request.auth.uid) && lastTrack(request.auth.uid, trackId))
           || ((resource.data.ownerId == request.auth.uid && (admin() || artistOwner(resource.data.artistId)))
-            && !changed().hasAny(['playCount']))
+            && trackMetadata() && !changed().hasAny(['playCount']))
         );
       allow delete: if admin() || (signedIn() && resource.data.ownerId == request.auth.uid);
     }

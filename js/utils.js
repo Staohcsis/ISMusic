@@ -75,6 +75,23 @@ const Utils = {
     r.onerror = rej;
     r.readAsDataURL(file);
   }),
+  audioDuration(file) {
+    if (!file) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const audio = new Audio();
+      const url = URL.createObjectURL(file);
+      const done = value => {
+        clearTimeout(timer);
+        audio.onloadedmetadata = null; audio.onerror = null;
+        audio.removeAttribute("src"); audio.load(); URL.revokeObjectURL(url); resolve(value);
+      };
+      const timer = setTimeout(() => done(null), 5000);
+      audio.preload = "metadata";
+      audio.onloadedmetadata = () => done(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null);
+      audio.onerror = () => done(null);
+      audio.src = url;
+    });
+  },
   async prepareImage(file, maxLength = ISMusicConfig.maxFirestoreCoverLen) {
     if (!file?.size || (file.type && !file.type.startsWith("image/")) || (!file.type && !/\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(file.name || ""))) {
       throw new Error("画像ファイルを選択してください。");

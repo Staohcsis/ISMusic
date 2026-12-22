@@ -167,25 +167,32 @@
       <!-- 再生中・歌詞 -->
       <section id="view-nowPlaying" class="hidden">
         <div class="now-heading">
-          <button type="button" class="btn btn-sm btn-ghost" onclick="App.navigate(App.prevView || 'home')">← 戻る</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btnClosePlayer">← 戻る</button>
           <span class="eyebrow">NOW PLAYING</span>
+          <button type="button" class="sheet-handle" id="nowPlayingHandle" aria-label="再生画面を閉じる"></button>
         </div>
-        <div class="lyrics-view">
-          <div>
+        <div class="now-player">
+          <div class="now-media">
             <div class="now-art" id="nowCover">No Track</div>
-            <h2 id="nowTitle" style="margin-top:16px; font-size:1.4rem;">再生中の曲はありません</h2>
-            <p id="nowArtist" style="color:var(--accent); font-weight:600; margin-top:4px;">—</p>
-            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;" id="nowBadges"></div>
-            <p id="nowDesc" style="color:var(--text-sub); font-size:0.88rem; line-height:1.6; margin-top:14px;"></p>
-          </div>
-          <button type="button" class="btn btn-ghost now-lyrics-btn" id="btnNowLyrics"><svg class="icon" aria-hidden="true"><use href="#icon-lyrics"></use></svg><span>歌詞を表示</span></button>
-          <div class="lyrics-panel hidden" id="lyricsPanel">
-            <div class="lyrics-heading"><svg class="icon" aria-hidden="true"><use href="#icon-lyrics"></use></svg><span>歌詞</span></div>
-            <div class="lyrics-scroll" id="lyricsContainer">
-              <div class="empty">楽曲を選択すると、ここに同期歌詞が表示されます。</div>
+            <div class="lyrics-panel hidden" id="lyricsPanel">
+              <div class="lyrics-heading"><svg class="icon" aria-hidden="true"><use href="#icon-lyrics"></use></svg><span>歌詞</span></div>
+              <div class="lyrics-scroll" id="lyricsContainer"><div class="empty">楽曲を選択すると、ここに同期歌詞が表示されます。</div></div>
             </div>
           </div>
+          <div class="now-meta"><h2 id="nowTitle">再生中の曲はありません</h2><p id="nowArtist">—</p></div>
+          <div class="now-controls">
+            <div class="seek-row"><span id="nowTimeCur">0:00</span><input type="range" id="nowSeek" min="0" max="100" value="0" step="0.1" aria-label="再生位置"><span id="nowTimeDur">0:00</span></div>
+            <div class="now-transport"><button type="button" class="icon-btn" id="nowPrev" aria-label="前の曲"><svg class="icon" aria-hidden="true"><use href="#icon-prev"></use></svg></button><button type="button" class="play-btn" id="nowPlay" aria-label="再生"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button><button type="button" class="icon-btn" id="nowNext" aria-label="次の曲"><svg class="icon" aria-hidden="true"><use href="#icon-next"></use></svg></button></div>
+            <div class="now-volume"><svg class="icon" aria-hidden="true"><use href="#icon-volume"></use></svg><input type="range" id="nowVol" min="0" max="1" step="0.01" value="0.8" aria-label="音量"></div>
+            <div class="now-options"><button type="button" class="btn btn-ghost now-lyrics-btn" id="btnNowLyrics" aria-label="歌詞を表示"><svg class="icon" aria-hidden="true"><use href="#icon-lyrics"></use></svg><span class="sr-only">歌詞を表示</span></button><button type="button" class="btn btn-ghost repeat-btn" id="nowRepeat" aria-label="1回再生"><svg class="icon" aria-hidden="true"><use href="#icon-repeat"></use></svg><span class="sr-only">1回再生</span></button></div>
+          </div>
         </div>
+      </section>
+
+      <section id="view-trackDetail" class="hidden">
+        <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseTrackDetail">← 戻る</button><span class="eyebrow">TRACK DETAILS</span></div>
+        <div class="track-detail"><div class="detail-cover" id="detailCover">No Cover</div><div class="detail-info"><h1 id="detailTitle">楽曲詳細</h1><p id="detailArtist">—</p><div id="detailBadges"></div><p id="detailDesc"></p><div class="detail-actions"><button type="button" class="btn" id="detailPlay"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailLibrary" aria-label="ライブラリに追加"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailDownload" aria-label="ダウンロード"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg></button></div></div></div>
+        <div class="album-track-list" id="detailTracks" aria-label="収録曲"></div>
       </section>
 
       <section id="view-account" class="hidden">
@@ -247,6 +254,8 @@
               <input type="text" id="tGenre" placeholder="例：Alternative Rock" />
             </div>
           </div>
+
+          <div class="field"><label for="tTrackNumber">トラック番号（任意）</label><input type="number" id="tTrackNumber" min="1" max="999" placeholder="例：1"><span class="hint">アルバム内の順番です。未入力の曲は50音順に並びます。</span></div>
 
           <div class="form-row">
             <div class="field">
@@ -357,6 +366,7 @@
 
   <div class="context-menu hidden" id="trackMenu"></div>
   <div class="toast hidden" id="toastEl" role="status" aria-live="polite"></div>
+  <div class="sheet-backdrop hidden" id="nowPlayingBackdrop"></div>
 
   <footer class="player-bar">
     <div class="player-info" id="playerInfo" role="button" tabindex="0" aria-label="再生中の曲を開く">
@@ -391,6 +401,7 @@
   <div class="mini-player hidden" id="miniPlayer" role="button" tabindex="0" aria-label="再生中の曲を展開">
     <div class="mini-thumb" id="miniThumb">—</div><div class="mini-info"><strong id="miniTitle">未選択</strong><span id="miniArtist">—</span></div>
     <button type="button" class="play-btn" id="miniPlay" aria-label="再生"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
+    <button type="button" class="icon-btn" id="miniNext" aria-label="次の曲"><svg class="icon" aria-hidden="true"><use href="#icon-next"></use></svg></button>
   </div>
 
   <nav class="mobile-nav" id="mobileNav" aria-label="モバイルナビゲーション">

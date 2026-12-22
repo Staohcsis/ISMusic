@@ -84,8 +84,9 @@ const Preferences = {
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", String(active));
     });
-    const repeat = document.getElementById("btnRepeat");
-    if (repeat) {
+    ["btnRepeat", "nowRepeat"].forEach(id => {
+      const repeat = document.getElementById(id);
+      if (!repeat) return;
       repeat.setAttribute("aria-label", this.repeatLabel());
       repeat.title = this.repeatLabel();
       repeat.dataset.mode = this.repeat;
@@ -94,7 +95,7 @@ const Preferences = {
       repeat.querySelector("use")?.setAttribute("href", this.repeat === "one" ? "#icon-repeat-one" : "#icon-repeat");
       const label = repeat.querySelector("span");
       if (label) label.textContent = this.repeatLabel();
-    }
+    });
     const name = document.getElementById("accountName");
     if (name && document.activeElement !== name) name.value = this.profileName || Store.state.currentUser?.displayName || "";
     this.syncHeader(Store.state.currentUser);
@@ -202,6 +203,7 @@ const Preferences = {
     document.querySelectorAll("[data-theme-choice]").forEach(btn => btn.addEventListener("click", () => this.setTheme(btn.dataset.themeChoice)));
     document.querySelectorAll("[data-repeat-choice]").forEach(btn => btn.addEventListener("click", () => this.setRepeat(btn.dataset.repeatChoice)));
     document.getElementById("btnRepeat")?.addEventListener("click", () => this.cycleRepeat());
+    document.getElementById("nowRepeat")?.addEventListener("click", () => this.cycleRepeat());
     document.getElementById("accountPhotoFile")?.addEventListener("change", e => {
       const file = e.target.files[0];
       if (this.avatarPreviewUrl) URL.revokeObjectURL(this.avatarPreviewUrl);

@@ -449,6 +449,10 @@ const EditAndStampPlugin = {
         const coverFile = document.getElementById("tCoverFile").files[0];
         const title = document.getElementById("tTitle").value.trim();
         if (!title) throw new Error("タイトルを入力してください。");
+        const trackNumberText = document.getElementById("tTrackNumber").value.trim();
+        const trackNumber = trackNumberText ? Number(trackNumberText) : null;
+        if (trackNumber !== null && (!Number.isInteger(trackNumber) || trackNumber < 1 || trackNumber > 999)) throw new Error("トラック番号は1〜999の整数で入力してください。");
+        const duration = audioFile ? await Utils.audioDuration(audioFile) : (existingTrack?.duration || null);
         const lyricsText = document.getElementById("tLyrics").value;
         const trackId = this.editingTrackId || Utils.uid("track");
 
@@ -484,6 +488,8 @@ const EditAndStampPlugin = {
             album: document.getElementById("tAlbum").value.trim() || "Single",
             genre: document.getElementById("tGenre").value.trim() || "Other",
             bpm: Number(document.getElementById("tBpm").value) || null,
+            trackNumber,
+            duration,
             driveFolder: finalDriveFolder,
             driveFileId,
             coverFileId,
@@ -505,6 +511,8 @@ const EditAndStampPlugin = {
             album: document.getElementById("tAlbum").value.trim() || "Single",
             genre: document.getElementById("tGenre").value.trim() || "Other",
             bpm: Number(document.getElementById("tBpm").value) || null,
+            trackNumber,
+            duration,
             driveFolder: finalDriveFolder,
             driveFileId,
             coverFileId,
@@ -643,6 +651,7 @@ const EditAndStampPlugin = {
     document.getElementById("tAlbum").value = t.album || "Single";
     document.getElementById("tGenre").value = t.genre || "";
     document.getElementById("tBpm").value = t.bpm || "";
+    document.getElementById("tTrackNumber").value = t.trackNumber || "";
     document.getElementById("tDriveFileId").value = t.driveFileId || "";
     document.getElementById("tDesc").value = t.description || "";
     document.getElementById("tLyrics").value = t.lyrics || "";

@@ -10,6 +10,8 @@ const App = {
   preview: false,
   playCounted: false,
   lyricsOpen: false,
+  detailTrackId: null,
+  detailPrevView: "home",
   deviceSelection: new Set(),
   deviceTracks: [],
   hooks: { onInit: [], onTrackPlay: [], onRender: [] },
@@ -49,7 +51,7 @@ const App = {
   },
 
   setPlayButton(playing) {
-    ["btnPlay", "miniPlay"].forEach(id => {
+    ["btnPlay", "miniPlay", "nowPlay"].forEach(id => {
       const btn = document.getElementById(id);
       if (!btn) return;
       btn.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#icon-${playing ? "pause" : "play"}"></use></svg>`;
@@ -60,9 +62,11 @@ const App = {
   setLyricsVisible(open) {
     this.lyricsOpen = open;
     document.getElementById("lyricsPanel")?.classList.toggle("hidden", !open);
+    document.getElementById("nowCover")?.classList.toggle("hidden", open);
     const btn = document.getElementById("btnNowLyrics");
     if (btn) {
       btn.setAttribute("aria-expanded", String(open));
+      btn.setAttribute("aria-label", open ? "歌詞を閉じる" : "歌詞を表示");
       btn.querySelector("span").textContent = open ? "歌詞を閉じる" : "歌詞を表示";
     }
     document.getElementById("btnLyrics")?.setAttribute("aria-expanded", String(open));
@@ -73,6 +77,75 @@ const App = {
     this.navigate("nowPlaying");
     this.openingLyrics = false;
     this.setLyricsVisible(!this.lyricsOpen);
+  },
+
+  openTrackDetail(id) {
+    const track = Store.state.tracks.find(t => t.id === id);
+    if (!track) return;
+    const current = document.querySelector("#mainView > section:not(.hidden)");
+    if (current && current.id !== "view-trackDetail") this.detailPrevView = current.id.replace("view-", "");
+    this.detailTrackId = id;
+    this.renderTrackDetail();
+    this.navigate("trackDetail");
+  },
+
+  renderTrackDetail() {
+    const track = Store.state.tracks.find(t => t.id === this.detailTrackId);
+    if (!track) return;
+    const artist = Store.getArtist(track.artistId);
+    document.getElementById("detailCover").innerHTML = this.coverImgHtml(track);
+    document.getElementById("detailTitle").textContent = track.title || "楽曲";
+    document.getElementById("detailArtist").textContent = artist.name;
+    document.getElementById("detailDesc").textContent = track.description || "";
+    document.getElementById("detailBadges").innerHTML = [track.album || "Single", track.genre, track.bpm ? `${track.bpm} BPM` : "", `再生 ${Store.getPlayCount(track)}回`]
+      .filter(Boolean).map(value => `<span class="badge">${Utils.esc(value)}</span>`).join("");
+    const library = document.getElementById("detailLibrary");
+    const inLibrary = Store.isInLibrary(track.id);
+    library.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#icon-${inLibrary ? "check" : "plus"}"></use></svg>`;
+    library.setAttribute("aria-label", inLibrary ? "ライブラリから削除" : "ライブラリに追加");
+    library.title = inLibrary ? "ライブラリから削除" : "ライブラリに追加";
+    library.classList.toggle("selected", inLibrary);
+    const download = document.getElementById("detailDownload");
+    const saved = StorageEngine.savedIds.has(track.id);
+    download.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#icon-${saved ? "trash" : "download"}"></use></svg>`;
+    download.setAttribute("aria-label", saved ? "ダウンロードを削除" : "ダウンロード");
+    download.title = saved ? "ダウンロードを削除" : "ダウンロード";
+    const rows = Store.albumTracks(track);
+    document.getElementById("detailTracks").innerHTML = rows.map((item, index) => `
+      <div class="album-track" data-action="album-track" data-track-id="${Utils.esc(item.id)}" role="button" tabindex="0">
+        <span class="album-track-number">${item.trackNumber || index + 1}</span>
+        <strong>${Utils.esc(item.title || "楽曲")}</strong>
+        <span class="album-track-duration">${Number.isFinite(item.duration) && item.duration > 0 ? Utils.fmtTime(item.duration) : "—"}</span>
+        <button type="button" class="icon-btn" data-action="menu" data-track-id="${Utils.esc(item.id)}" aria-label="メニュー">⋮</button>
+      </div>`).join("");
+  },
+
+  updateMediaSession(track = Store.state.tracks.find(t => t.id === this.currentTrackId)) {
+    if (!("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
+    if (!track) { navigator.mediaSession.metadata = null; return; }
+    const artist = Store.getArtist(track.artistId);
+    const cover = this.getCoverSrc(track);
+    const artwork = cover || location.protocol !== "file:" ? [{ src: new URL(cover || "assets/app-icon-touch.png", location.href).href }] : [];
+    navigator.mediaSession.metadata = new MediaMetadata({ title: track.title || "楽曲", artist: artist.name || "", album: track.album || "Single", artwork });
+  },
+
+  updateMediaPosition() {
+    if (!("mediaSession" in navigator) || !navigator.mediaSession.setPositionState || !Number.isFinite(this.audio.duration) || this.audio.duration <= 0) return;
+    try { navigator.mediaSession.setPositionState({ duration: this.audio.duration, playbackRate: this.audio.playbackRate || 1, position: Math.max(0, Math.min(this.audio.currentTime || 0, this.audio.duration)) }); }
+    catch (err) { if (err.name !== "NotSupportedError") console.warn("[ISMusic:media] position failed", err); }
+  },
+
+  closeNowPlaying(target) {
+    document.body.classList.remove("player-expanded");
+    document.getElementById("view-nowPlaying")?.setAttribute("aria-hidden", "true");
+    document.getElementById("view-nowPlaying")?.style.removeProperty("--sheet-drag");
+    clearTimeout(this.sheetCloseTimer);
+    this.sheetCloseTimer = setTimeout(() => {
+      if (document.body.classList.contains("player-expanded")) return;
+      document.getElementById("view-nowPlaying")?.classList.add("hidden");
+      document.getElementById("nowPlayingBackdrop")?.classList.add("hidden");
+      if (target) this.navigate(target);
+    }, 320);
   },
 
   async removeDownload(trackId) {
@@ -173,6 +246,7 @@ const App = {
       this.renderHome();
       this.renderNewReleases();
       this.renderLibraryContent();
+      if (this.detailTrackId) this.renderTrackDetail();
       const cur = Store.state.tracks[Store.state.currentTrackIndex];
       if (cur) this.syncPlayerCover(cur);
     }
@@ -185,7 +259,7 @@ const App = {
     if (nowCover) nowCover.innerHTML = this.coverImgHtml(track, "No Cover");
     const mini = document.getElementById("miniThumb");
     if (mini) mini.innerHTML = this.coverImgHtml(track, "—");
-    if (track) window.Preferences?.updateCover(track);
+    if (track) { this.updateMediaSession(track); window.Preferences?.updateCover(track); }
     else if (window.Preferences) { Preferences.coverColor = null; Preferences.applyCoverColor(); }
   },
 
@@ -202,12 +276,13 @@ const App = {
       if (!el) return;
       const action = el.dataset.action;
       if (action === "navigate") this.navigate(el.dataset.view);
-      if (action === "track") this.playTrackById(el.dataset.trackId);
+      if (action === "track") this.openTrackDetail(el.dataset.trackId);
       if (action === "menu") { e.stopPropagation(); TrackMenu.open(e, el.dataset.trackId, el); }
       if (action === "library") { e.stopPropagation(); Store.toggleLibrary(el.dataset.trackId); }
       if (action === "download") { e.stopPropagation(); this.saveTrackOnly(el.dataset.trackId); }
       if (action === "remove-cache") { e.stopPropagation(); this.removeDownload(el.dataset.trackId); }
       if (action === "card-play") { e.stopPropagation(); this.playTrackById(el.dataset.trackId); }
+      if (action === "album-track") this.playTrackById(el.dataset.trackId);
       if (action === "artist") window.SearchPlugin?.filterByArtist(el.dataset.artistId);
       if (action === "album") window.SearchPlugin?.filterByAlbum(el.dataset.album);
       if (action === "genre") window.SearchPlugin?.filterByGenre(el.dataset.genre);
@@ -252,7 +327,44 @@ const App = {
     document.getElementById("btnPlay").addEventListener("click", () => this.togglePlay());
     document.getElementById("btnPrev").addEventListener("click", () => this.stepTrack(-1));
     document.getElementById("btnNext").addEventListener("click", () => this.stepTrack(1));
+    document.getElementById("nowPrev")?.addEventListener("click", () => this.stepTrack(-1));
+    document.getElementById("nowNext")?.addEventListener("click", () => this.stepTrack(1));
+    document.getElementById("nowPlay")?.addEventListener("click", () => this.togglePlay());
+    document.getElementById("btnClosePlayer")?.addEventListener("click", () => this.closeNowPlaying());
+    document.getElementById("nowPlayingHandle")?.addEventListener("click", () => this.closeNowPlaying());
+    document.getElementById("nowPlayingBackdrop")?.addEventListener("click", () => this.closeNowPlaying());
+    document.getElementById("btnCloseTrackDetail")?.addEventListener("click", () => this.navigate(this.detailPrevView || "home"));
+    document.getElementById("detailPlay")?.addEventListener("click", () => {
+      this.playTrackById(this.detailTrackId);
+      this.navigate("nowPlaying");
+    });
+    document.getElementById("detailLibrary")?.addEventListener("click", () => { Store.toggleLibrary(this.detailTrackId); this.renderTrackDetail(); });
+    document.getElementById("detailDownload")?.addEventListener("click", async () => {
+      if (StorageEngine.savedIds.has(this.detailTrackId)) await this.removeDownload(this.detailTrackId);
+      else await this.saveTrackOnly(this.detailTrackId);
+      this.renderTrackDetail();
+    });
+    const sheetHeader = document.querySelector("#view-nowPlaying .now-heading");
+    let drag = null;
+    sheetHeader?.addEventListener("pointerdown", e => {
+      if (e.target.closest("button") && e.target.closest("button").id !== "nowPlayingHandle") return;
+      drag = { y: e.clientY, id: e.pointerId };
+      sheetHeader.setPointerCapture(e.pointerId);
+    });
+    sheetHeader?.addEventListener("pointermove", e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const distance = Math.max(0, e.clientY - drag.y);
+      document.getElementById("view-nowPlaying")?.style.setProperty("--sheet-drag", `${distance}px`);
+    });
+    sheetHeader?.addEventListener("pointerup", e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const distance = Math.max(0, e.clientY - drag.y);
+      drag = null;
+      if (distance > 100) this.closeNowPlaying();
+      else document.getElementById("view-nowPlaying")?.style.removeProperty("--sheet-drag");
+    });
     document.getElementById("miniPlay")?.addEventListener("click", e => { e.stopPropagation(); this.togglePlay(); });
+    document.getElementById("miniNext")?.addEventListener("click", e => { e.stopPropagation(); this.stepTrack(1); });
     const mini = document.getElementById("miniPlayer");
     mini?.addEventListener("click", () => this.navigate("nowPlaying"));
     mini?.addEventListener("keydown", e => {
@@ -267,6 +379,8 @@ const App = {
     });
     document.getElementById("volBar").addEventListener("input", (e) => { this.audio.volume = Number(e.target.value); });
     document.getElementById("seekBar").addEventListener("input", (e) => { if (this.audio.duration) this.audio.currentTime = Number(e.target.value); });
+    document.getElementById("nowVol")?.addEventListener("input", e => { this.audio.volume = Number(e.target.value); });
+    document.getElementById("nowSeek")?.addEventListener("input", e => { if (this.audio.duration) this.audio.currentTime = Number(e.target.value); });
     document.getElementById("btnClearAllCache")?.addEventListener("click", async () => {
       if (Utils.tasks.has("clear-cache")) return;
       if (Utils.confirmDanger("ダウンロード済みの音源をすべて削除しますか？", "端末の保存データのみ削除します。サーバーの楽曲は削除されません。")) {
@@ -306,10 +420,24 @@ const App = {
     this.audio.addEventListener("loadedmetadata", () => {
       document.getElementById("seekBar").max = this.audio.duration || 100;
       document.getElementById("timeDur").textContent = Utils.fmtTime(this.audio.duration);
+      document.getElementById("nowSeek").max = this.audio.duration || 100;
+      document.getElementById("nowTimeDur").textContent = Utils.fmtTime(this.audio.duration);
+      const track = Store.state.tracks.find(t => t.id === this.currentTrackId);
+      if (track && Number.isFinite(this.audio.duration) && this.audio.duration > 0 && !track.duration) {
+        track.duration = this.audio.duration;
+        Store.save();
+        if (this.detailTrackId) this.renderTrackDetail();
+      }
+      this.updateMediaPosition();
+    });
+    this.audio.addEventListener("volumechange", () => {
+      document.getElementById("volBar").value = this.audio.volume;
+      document.getElementById("nowVol").value = this.audio.volume;
     });
     this.audio.addEventListener("timeupdate", () => this.onTimeUpdate());
     this.audio.addEventListener("play", () => {
       this.setPlayButton(true);
+      if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
     });
     this.audio.addEventListener("playing", () => {
       if (this.preview || this.playCounted || !this.currentTrackId) return;
@@ -318,14 +446,29 @@ const App = {
       this.playCounted = true;
       Store.recordPlay(track);
       window.FirebaseSyncPlugin?.recordPlay(track.id);
-      this.renderNowBadges(track);
+      if (this.detailTrackId === track.id) this.renderTrackDetail();
       this.hooks.onTrackPlay.forEach(fn => fn(track));
     });
     this.audio.addEventListener("error", () => {
       if (this.audio.getAttribute("src")) Utils.toast("音源を再生できません。ファイル形式やダウンロード元を確認してください。");
     });
-    this.audio.addEventListener("pause", () => this.setPlayButton(false));
+    this.audio.addEventListener("pause", () => { this.setPlayButton(false); if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused"; });
     this.audio.addEventListener("ended", () => this.onTrackEnded());
+    if ("mediaSession" in navigator && navigator.mediaSession.setActionHandler) {
+      const handlers = {
+        play: () => this.audio.play().catch(err => { if (err.name !== "AbortError") Utils.toast(`再生できません: ${err.message}`); }),
+        pause: () => this.audio.pause(),
+        previoustrack: () => this.stepTrack(-1),
+        nexttrack: () => this.stepTrack(1),
+        seekto: details => { if (Number.isFinite(details.seekTime)) this.audio.currentTime = Math.max(0, Math.min(this.audio.duration || Infinity, details.seekTime)); },
+        seekbackward: details => { this.audio.currentTime = Math.max(0, this.audio.currentTime - (details.seekOffset || 10)); },
+        seekforward: details => { this.audio.currentTime = Math.min(this.audio.duration || Infinity, this.audio.currentTime + (details.seekOffset || 10)); }
+      };
+      Object.entries(handlers).forEach(([action, handler]) => {
+        try { navigator.mediaSession.setActionHandler(action, handler); }
+        catch (err) { if (err.name !== "NotSupportedError") console.warn("[ISMusic:media] action failed", action, err); }
+      });
+    }
   },
 
   navigate(view) {
@@ -337,16 +480,27 @@ const App = {
     if (view === "approvals" && !window.AuthzPlugin?.isAdmin()) view = "home";
     if (view === "uploadTrack" && !window.EditAndStampPlugin?.editingTrackId) this.renderArtistSelect();
     if (view === "nowPlaying" && this.currentTrackId) this.syncPlayerCover(Store.state.tracks.find(t => t.id === this.currentTrackId));
-    document.body.classList.toggle("player-expanded", view === "nowPlaying");
     if (view === "account") window.Preferences?.syncControls();
-    const currentVisible = document.querySelector("#mainView > section:not(.hidden)");
+    const currentVisible = document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)");
     if (view === "nowPlaying" && currentVisible?.id !== "view-nowPlaying" && !this.openingLyrics) this.setLyricsVisible(false);
-    if (currentVisible && view === "nowPlaying") {
+    if (currentVisible && view === "nowPlaying" && !document.body.classList.contains("player-expanded")) {
       this.prevView = currentVisible.id.replace("view-", "") || "home";
     }
+    if (view === "nowPlaying") {
+      clearTimeout(this.sheetCloseTimer);
+      const sheet = document.getElementById("view-nowPlaying");
+      const backdrop = document.getElementById("nowPlayingBackdrop");
+      sheet.classList.remove("hidden");
+      sheet.setAttribute("aria-hidden", "false");
+      backdrop.classList.remove("hidden");
+      void sheet.offsetHeight;
+      requestAnimationFrame(() => document.body.classList.add("player-expanded"));
+      return;
+    }
+    document.body.classList.toggle("player-expanded", view === "nowPlaying");
     document.querySelectorAll("#mainView > section").forEach(sec => sec.classList.add("hidden"));
     const target = document.getElementById(`view-${view}`);
-    if (target) target.classList.remove("hidden");
+    if (target) { target.classList.remove("hidden"); target.removeAttribute("aria-hidden"); }
     document.querySelectorAll("#sidebarNav .nav-btn, #mobileNav .nav-btn").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.view === view);
       if (btn.dataset.view === view) btn.setAttribute("aria-current", "page");
@@ -357,6 +511,7 @@ const App = {
     if (view === "library") this.renderLibraryContent();
     if (view === "search") window.SearchPlugin?.applyFilters();
     if (view === "approvals") window.FirebaseSyncPlugin?.renderRequests();
+    if (view === "trackDetail") this.renderTrackDetail();
   },
 
   renderAll() {
@@ -366,24 +521,11 @@ const App = {
     this.renderArtistSelect();
     window.SearchPlugin?.applyFilters();
     this.hydrateCoverUrls();
-    const current = Store.state.tracks.find(t => t.id === this.currentTrackId);
-    if (current) this.renderNowBadges(current);
+    if (this.detailTrackId) this.renderTrackDetail();
     this.hooks.onRender.forEach(fn => fn(this));
   },
 
-  renderNowBadges(track) {
-    document.getElementById("nowBadges").innerHTML = [
-      StorageEngine.savedIds.has(track.id) ? "DL済" : "未DL",
-      track.album || "Single",
-      track.genre,
-      track.bpm ? `${track.bpm} BPM` : "",
-      `再生 ${Store.getPlayCount(track)}回`,
-      `あなたの再生 ${Store.getPersonalPlayCount(track.id)}回`,
-      `あなたの合計 ${Store.state.totalPlayCount || 0}回`
-    ].filter(Boolean).map(x => `<span class="badge">${Utils.esc(x)}</span>`).join("");
-  },
-
-  trackCardHtml(t, idx, { showLibBtn = true } = {}) {
+  trackCardHtml(t, idx) {
     const artist = Store.getArtist(t.artistId);
     const isSaved = StorageEngine.savedIds.has(t.id);
     const isSyncing = StorageEngine.syncingIds.has(t.id);
@@ -399,6 +541,7 @@ const App = {
         <button type="button" class="more-btn" title="メニュー" data-action="menu" data-track-id="${Utils.esc(t.id)}">⋮</button>
         <div class="cover-wrap">
           ${this.coverImgHtml(t, "No Cover")}
+          <button type="button" class="card-play" aria-label="再生" title="再生" data-action="card-play" data-track-id="${Utils.esc(t.id)}"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
         </div>
         <div class="card-title">${Utils.esc(t.title)}</div>
         <div class="card-meta">${Utils.esc(artist.name)} · ${Utils.esc(t.album || "Single")}</div>
@@ -408,15 +551,6 @@ const App = {
           ${t.genre ? `<span class="badge">${Utils.esc(t.genre)}</span>` : ""}
           ${plays > 0 ? `<span class="badge">▶ ${plays}</span>` : ""}
         </div>
-        ${showLibBtn ? `
-          <div class="card-actions" data-action="ignore">
-            <button type="button" class="btn btn-sm card-library ${inLib ? "btn-ok" : "btn-ghost"}" aria-label="${inLib ? "ライブラリから削除" : "ライブラリに追加"}" title="${inLib ? "ライブラリから削除" : "ライブラリに追加"}" data-action="library" data-track-id="${Utils.esc(t.id)}">
-              <svg class="icon" aria-hidden="true"><use href="#icon-${inLib ? "check" : "plus"}"></use></svg>
-            </button>
-            <button type="button" class="btn btn-sm btn-ghost card-play" aria-label="再生" title="再生" data-action="card-play" data-track-id="${Utils.esc(t.id)}"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg><span>再生</span></button>
-            <button type="button" class="btn btn-sm ${isSaved ? "btn-danger" : "btn-ghost"} card-download" ${isSyncing ? "disabled" : ""} aria-label="${isSyncing ? "ダウンロード中" : (isSaved ? "ダウンロードを削除" : "ダウンロード")}" title="${isSyncing ? "ダウンロード中" : (isSaved ? "ダウンロードを削除" : "ダウンロード")}" data-action="${isSaved ? "remove-cache" : "download"}" data-track-id="${Utils.esc(t.id)}"><svg class="icon" aria-hidden="true"><use href="#icon-${isSaved ? "trash" : "download"}"></use></svg></button>
-          </div>
-        ` : ""}
       </div>
     `;
   },
@@ -574,12 +708,15 @@ const App = {
     if (document.getElementById("miniArtist")) document.getElementById("miniArtist").textContent = "—";
     document.getElementById("nowTitle").textContent = "再生中の曲はありません";
     document.getElementById("nowArtist").textContent = "—";
-    document.getElementById("nowDesc").textContent = "";
-    document.getElementById("nowBadges").innerHTML = "";
     document.getElementById("timeCur").textContent = "0:00";
     document.getElementById("timeDur").textContent = "0:00";
     document.getElementById("seekBar").value = 0;
+    document.getElementById("nowSeek").value = 0;
+    document.getElementById("nowTimeCur").textContent = "0:00";
+    document.getElementById("nowTimeDur").textContent = "0:00";
     this.syncPlayerCover(null);
+    this.updateMediaSession(null);
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "none";
     this.renderLyrics();
     this.setLyricsVisible(false);
   },
@@ -607,8 +744,7 @@ const App = {
     this.syncPlayerCover(t);
     document.getElementById("nowTitle").textContent = t.title;
     document.getElementById("nowArtist").textContent = artist.name;
-    document.getElementById("nowDesc").textContent = t.description || "";
-    this.renderNowBadges(t);
+    this.updateMediaSession(t);
 
     Store.state.parsedLyrics = Utils.parseLyrics(t.lyrics);
     this.activeLyricIndex = -1;
@@ -689,6 +825,9 @@ const App = {
     const cur = this.audio.currentTime;
     document.getElementById("seekBar").value = cur;
     document.getElementById("timeCur").textContent = Utils.fmtTime(cur);
+    document.getElementById("nowSeek").value = cur;
+    document.getElementById("nowTimeCur").textContent = Utils.fmtTime(cur);
+    this.updateMediaPosition();
     const lines = Store.state.parsedLyrics;
     if (!lines.length) return;
     let nextIdx = -1;
