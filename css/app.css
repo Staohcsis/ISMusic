@@ -524,7 +524,7 @@ input[type="range"] {
 .hidden { display: none !important; }
 .empty { color: var(--text-sub); padding: 32px 0; text-align: center; }
 
-@media (max-width: 820px), (max-width: 1024px) and (orientation: portrait) {
+@media (max-width: 1100px) {
   :root { --player-h: calc(110px + env(safe-area-inset-bottom, 0px)); }
   .app-shell { flex-direction: column; }
   .sidebar { width: 100%; flex-direction: row; align-items: center; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 12px; gap: 8px; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -762,12 +762,12 @@ body.player-expanded .player-bar { display: none; }
 .album-track-number, .album-track-duration { color: var(--text-sub); font-size: 0.8rem; text-align: center; }
 .album-track .icon-btn { width: 32px; height: 32px; font-size: 1.3rem; }
 
-@media (min-width: 1025px), (min-width: 821px) and (orientation: landscape) {
+@media (min-width: 1100.01px) {
   body { padding-bottom: calc(var(--player-h) + env(safe-area-inset-bottom, 0px)); }
   .player-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; height: calc(var(--player-h) + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 
-@media (max-width: 820px), (max-width: 1024px) and (orientation: portrait) {
+@media (max-width: 1100px) {
   .mobile-nav { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; min-height: 62px; border: 1px solid var(--border); border-radius: 999px; box-shadow: 0 12px 30px rgba(0,0,0,0.18); padding: 5px; }
   .mobile-nav .nav-btn { border-radius: 999px; }
   .sidebar .nav-group { display: none; }
@@ -817,7 +817,7 @@ body.player-expanded .player-bar { display: none; }
   .detail-cover { max-width: 220px; justify-self: center; }
 }
 
-@media (max-width: 820px) and (max-height: 560px) {
+@media (max-width: 1100px) and (max-height: 560px) {
   #view-nowPlaying { overflow-y: auto; }
   .now-player { flex: 1 0 340px; }
 }

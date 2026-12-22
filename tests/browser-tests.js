@@ -798,8 +798,9 @@ window.runISMusicTests = async () => {
       assert(getComputedStyle(document.querySelector(".player-bar")).position === "fixed", "playback bar can move behind browser chrome");
     });
 
-    await test("portrait iPads use mobile navigation while landscape tablets keep desktop controls", () => {
+    await test("widths up to 1100 use mobile navigation and wider screens keep desktop controls", () => {
       const mobile = matchMedia(ISMusicConfig.mobileLayoutQuery).matches;
+      assert(mobile === (innerWidth <= 1100), "mobile breakpoint is not 1100px");
       assert(getComputedStyle(document.getElementById("mobileNav")).display === (mobile ? "grid" : "none"), "navigation does not follow the tablet breakpoint");
       assert(getComputedStyle(document.querySelector(".player-bar")).display === (mobile ? "none" : "grid"), "playback layout does not follow the tablet breakpoint");
       assert(App.defaultLyricsVisible() === !mobile, "lyrics default does not follow the tablet breakpoint");
