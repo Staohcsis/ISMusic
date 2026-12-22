@@ -531,7 +531,7 @@ window.runISMusicTests = async () => {
         window.alert = value => { message = value; };
         document.getElementById("btnStampPlay").click();
         await new Promise(resolve => setTimeout(resolve, 20));
-        assert(message.includes("ダウンロード"), "missing cached audio gives no guidance");
+        assert(message.includes("音源"), "missing cached audio gives no guidance");
       } finally {
         EditAndStampPlugin.clearStampPreview();
         EditAndStampPlugin.editingTrackId = editing; EditAndStampPlugin.previewUrl = preview; EditAndStampPlugin.previewTrackId = previewTrack;
@@ -553,6 +553,87 @@ window.runISMusicTests = async () => {
         const viewport = document.querySelector('meta[name="viewport"]').content;
         assert(viewport.includes("maximum-scale=1.0") && viewport.includes("user-scalable=no"), "zoom is not disabled");
       } finally { filler.remove(); App.navigate = navigate; }
+    });
+
+    await test("stamp seek and timed lyric taps use the preview audio", async () => {
+      const editing = EditAndStampPlugin.editingTrackId, lines = EditAndStampPlugin.lines, cursor = EditAndStampPlugin.cursorIndex;
+      const prepare = EditAndStampPlugin.prepareStampPreview, audio = App.audio, preview = App.preview;
+      try {
+        EditAndStampPlugin.editingTrackId = a.id;
+        EditAndStampPlugin.lines = [{ time: 12, text: "timed" }, { time: null, text: "untimed" }];
+        EditAndStampPlugin.prepareStampPreview = async () => "blob:stamp-test";
+        App.audio = { src: "blob:stamp-test", readyState: 1, duration: 100, currentTime: 0, play: async () => {} };
+        App.preview = true;
+        const seek = document.getElementById("stampSeek");
+        assert(seek && seek.type === "range", "stamp seek bar missing");
+        EditAndStampPlugin.selectStampLine(1);
+        assert(EditAndStampPlugin.cursorIndex === 1, "untimed lyric did not select");
+        await EditAndStampPlugin.playStampPreview(12);
+        assert(App.audio.currentTime === 12, "timed lyric did not seek");
+        assert(Number(seek.value) === 12, "stamp seek bar did not follow playback");
+      } finally {
+        EditAndStampPlugin.editingTrackId = editing; EditAndStampPlugin.lines = lines; EditAndStampPlugin.cursorIndex = cursor;
+        EditAndStampPlugin.prepareStampPreview = prepare; App.audio = audio; App.preview = preview;
+      }
+    });
+
+    await test("editing can fetch an existing server audio without selecting a replacement", async () => {
+      const tracks = state.tracks, getAudio = StorageEngine.getAudioBlob, fetch = StorageEngine.fetchAndCacheTrack, resolve = StorageEngine.resolveSourceUrl;
+      try {
+        const track = { ...a, driveFileId: "existing-audio", audioFileName: "existing.wav" };
+        state.tracks = [track];
+        StorageEngine.getAudioBlob = async () => null;
+        StorageEngine.resolveSourceUrl = () => "https://example.test/audio";
+        let fetched = "";
+        StorageEngine.fetchAndCacheTrack = async item => { fetched = item.id; return new Blob(["audio"]); };
+        const blob = await EditAndStampPlugin.getExistingAudio(track);
+        assert(blob && fetched === track.id, "server audio was not fetched");
+        EditAndStampPlugin.showTrackAudio(track);
+        assert(document.getElementById("tAudioSavedStatus").textContent.includes("選択済み"), "existing audio not marked selected");
+        assert(document.getElementById("tAudioFile").classList.contains("hidden"), "native unselected file label remains visible");
+        assert(!document.getElementById("btnFetchTrackAudio").classList.contains("hidden"), "server fetch button hidden");
+      } finally {
+        state.tracks = tracks; StorageEngine.getAudioBlob = getAudio; StorageEngine.fetchAndCacheTrack = fetch; StorageEngine.resolveSourceUrl = resolve;
+        EditAndStampPlugin.showTrackAudio(null);
+      }
+    });
+
+    await test("account includes app information and version", () => {
+      assert(document.getElementById("view-account").textContent.includes("このアプリについて"), "app information missing");
+      assert(document.getElementById("appVersion").textContent === ISMusicConfig.appVersion, "app version missing");
+    });
+
+    await test("editing metadata keeps existing audio and does not require a new upload", async () => {
+      if (!window.firebase) return;
+      const tracks = state.tracks, artists = state.artists, user = state.currentUser, editing = EditAndStampPlugin.editingTrackId;
+      const auth = firebase.auth, firestore = firebase.firestore, ready = window.FirebaseSyncPlugin?.isReady;
+      const upload = EditAndStampPlugin.uploadTrackBundleToDrive, save = Store.save, upsert = Store.upsertTrack;
+      try {
+        state.currentUser = { uid: "edit-owner" };
+        state.artists = [{ id: "edit-artist", ownerId: "edit-owner", name: "Artist" }];
+        state.tracks = [{ id: "edit-track", ownerId: "edit-owner", artistId: "edit-artist", title: "Old", lyrics: "same", driveFileId: "server-audio" }];
+        EditAndStampPlugin.editingTrackId = "edit-track";
+        document.getElementById("tArtistId").innerHTML = '<option value="edit-artist">Artist</option>';
+        document.getElementById("tTitle").value = "New";
+        document.getElementById("tLyrics").value = "same";
+        document.getElementById("tTrackNumber").value = "";
+        document.getElementById("tAudioFile").value = "";
+        document.getElementById("tCoverFile").value = "";
+        let saved, called = false;
+        firebase.auth = () => ({ currentUser: { uid: "edit-owner" } });
+        firebase.firestore = () => ({ collection: () => ({ doc: () => ({ set: async data => { saved = data; } }) }) });
+        if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.isReady = true;
+        EditAndStampPlugin.uploadTrackBundleToDrive = async () => { called = true; };
+        Store.save = () => {}; Store.upsertTrack = () => {};
+        document.getElementById("trackForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await new Promise(resolve => setTimeout(resolve, 30));
+        assert(saved?.title === "New" && saved.driveFileId === "server-audio", "existing audio was not preserved");
+        assert(!called && !("trackNumber" in saved) && !("duration" in saved), "metadata edit unnecessarily uploaded or sent optional fields");
+      } finally {
+        state.tracks = tracks; state.artists = artists; state.currentUser = user; EditAndStampPlugin.editingTrackId = editing;
+        firebase.auth = auth; firebase.firestore = firestore; if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.isReady = ready;
+        EditAndStampPlugin.uploadTrackBundleToDrive = upload; Store.save = save; Store.upsertTrack = upsert;
+      }
     });
 
     await test("all themes use glass and white hero search remains readable", () => {
@@ -584,7 +665,7 @@ window.runISMusicTests = async () => {
         assert(track.duration === 180 && document.querySelector("#detailTracks .album-track-duration").textContent === "3:00", "missing duration not loaded into track row");
         if (matchMedia("(max-width: 820px)").matches) {
           document.body.classList.add("track-detail-view", "has-track");
-          assert(parseFloat(getComputedStyle(document.getElementById("mainView")).paddingBottom) >= 180, "detail content can overlap mobile player");
+          assert(parseFloat(getComputedStyle(document.getElementById("mainView")).paddingBottom) >= 210, "detail content can overlap mobile player");
         }
       } finally {
         state.tracks = tracks; App.detailTrackId = detail; StorageEngine.getAudioBlob = getAudio; StorageEngine.resolveSourceUrl = resolve; Utils.audioDuration = duration; Store.save = save;

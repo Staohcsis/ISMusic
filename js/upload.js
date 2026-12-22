@@ -39,6 +39,20 @@ const EditAndStampPlugin = {
   },
 
   bindFilePreviews() {
+    document.getElementById("btnChooseTrackAudio")?.addEventListener("click", () => document.getElementById("tAudioFile").click());
+    document.getElementById("btnFetchTrackAudio")?.addEventListener("click", async e => {
+      const track = Store.state.tracks.find(t => t.id === this.editingTrackId);
+      if (!track) return;
+      await Utils.withButtonLock(e.currentTarget, "サーバーから音源を取得中...", async () => {
+        try {
+          const blob = await this.getExistingAudio(track);
+          if (!blob) throw new Error("音源の取得元が未設定です。");
+          if (this.editingTrackId !== track.id) return;
+          document.getElementById("tAudioSavedStatus").textContent = `取得済み・選択済み: ${track.audioFileName || "音源ファイル"}（再選択不要）`;
+          Utils.toast("サーバーの音源を取得しました。");
+        } catch (err) { console.warn("[ISMusic:upload] audio fetch failed", err); alert(`音源を取得できません: ${err.message}`); }
+      });
+    });
     document.getElementById("tAudioFile").addEventListener("change", e => {
       const file = e.target.files[0];
       const track = Store.state.tracks.find(t => t.id === this.editingTrackId);
@@ -67,8 +81,14 @@ const EditAndStampPlugin = {
   showTrackAudio(track) {
     const audio = track?.driveFileId || track?.audioUrl;
     const audioStatus = document.getElementById("tAudioSavedStatus");
+    const input = document.getElementById("tAudioFile");
+    const choose = document.getElementById("btnChooseTrackAudio");
+    const fetch = document.getElementById("btnFetchTrackAudio");
+    if (input) input.classList.toggle("hidden", Boolean(audio));
+    choose?.classList.toggle("hidden", !audio);
+    fetch?.classList.toggle("hidden", !audio);
     if (audioStatus) audioStatus.textContent = audio
-      ? `保存済み: ${track.audioFileName || "音源ファイル"}（再選択しなければ維持されます）`
+      ? `サーバーの音源を選択済み: ${track.audioFileName || "音源ファイル"}（再選択不要）`
       : "新規投稿では音源ファイルを選択してください。";
   },
 
@@ -118,6 +138,18 @@ const EditAndStampPlugin = {
     this.previewUrl = null;
     this.previewTrackId = null;
     if (App.preview) App.resetPlayback();
+    this.syncStampSeek();
+  },
+
+  async getExistingAudio(track) {
+    if (!track) return null;
+    let cached;
+    try { cached = await StorageEngine.getAudioBlob(track.id); }
+    catch (err) { console.warn("[ISMusic:upload] cache read failed", err); }
+    if (cached) return cached;
+    const source = StorageEngine.resolveSourceUrl(track);
+    if (typeof source !== "string" || !/^(https?:|blob:|data:)/i.test(source)) return null;
+    return StorageEngine.fetchAndCacheTrack(track);
   },
 
   async prepareStampPreview() {
@@ -131,12 +163,58 @@ const EditAndStampPlugin = {
     const trackId = this.editingTrackId;
     if (!trackId) return null;
     if (this.previewUrl && this.previewTrackId === trackId) return this.previewUrl;
-    const blob = await StorageEngine.getAudioBlob(trackId);
+    const track = Store.state.tracks.find(t => t.id === trackId);
+    const blob = await this.getExistingAudio(track);
     if (!blob || this.editingTrackId !== trackId) return null;
     this.clearStampPreview();
     this.previewUrl = URL.createObjectURL(blob);
     this.previewTrackId = trackId;
     return this.previewUrl;
+  },
+
+  syncStampSeek() {
+    const seek = document.getElementById("stampSeek"), time = document.getElementById("stampNowTime"), duration = document.getElementById("stampDuration");
+    if (!seek) return;
+    const ready = App.preview && Number.isFinite(App.audio.duration) && App.audio.duration > 0;
+    seek.disabled = !ready;
+    seek.max = ready ? App.audio.duration : 100;
+    seek.value = App.preview ? (App.audio.currentTime || 0) : 0;
+    if (time) time.textContent = `${Number(App.preview ? App.audio.currentTime || 0 : 0).toFixed(1)}s`;
+    if (duration) duration.textContent = ready ? Utils.fmtTime(App.audio.duration) : "0:00";
+  },
+
+  async playStampPreview(time = null) {
+    const url = await this.prepareStampPreview();
+    if (!url) throw new Error(this.editingTrackId ? "音源の取得元が未設定です。音源ファイルを選択してください。" : "先に音源ファイルを選択してください。");
+    if (App.audio.src !== url) {
+      App.resetPlayback();
+      App.preview = true;
+      App.audio.src = url;
+      App.audio.load();
+    }
+    if (time !== null && App.audio.readyState < 1) {
+      await new Promise((resolve, reject) => {
+        const audio = App.audio;
+        const done = (err) => { clearTimeout(timer); audio.removeEventListener("loadedmetadata", loaded); audio.removeEventListener("error", failed); if (err) reject(err); else resolve(); };
+        const loaded = () => done();
+        const failed = () => done(new Error("音源を読み込めません。"));
+        const timer = setTimeout(() => done(new Error("音源の読み込みがタイムアウトしました。")), 8000);
+        audio.addEventListener("loadedmetadata", loaded, { once: true });
+        audio.addEventListener("error", failed, { once: true });
+      });
+    }
+    if (time !== null) App.audio.currentTime = Math.max(0, Math.min(time, Number.isFinite(App.audio.duration) ? App.audio.duration : time));
+    await App.audio.play();
+    this.syncStampSeek();
+  },
+
+  selectStampLine(index) {
+    if (!this.lines[index]) return;
+    this.cursorIndex = index;
+    this.renderStampList();
+    const time = this.lines[index].time;
+    if (time === null) return;
+    this.playStampPreview(time).catch(err => { console.warn("[ISMusic:stamp] seek failed", err); alert(`試聴できません: ${err.message}`); });
   },
 
   async getFirebaseIdToken() {
@@ -213,6 +291,7 @@ const EditAndStampPlugin = {
         <button type="button" class="btn btn-sm" id="btnStampNow">現在行に打刻</button>
         <button type="button" class="btn btn-sm btn-ghost" id="btnStampReload">歌詞から読込</button>
       </div>
+      <div class="stamp-seek"><span id="stampDuration" class="hint">0:00</span><input type="range" id="stampSeek" min="0" max="100" step="0.1" value="0" aria-label="試聴の再生位置" disabled></div>
       <div id="stampLineList" style="max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;"></div>
     `;
     lyricsEl.parentElement.appendChild(box);
@@ -235,21 +314,19 @@ const EditAndStampPlugin = {
     document.getElementById("btnStampPlay").addEventListener("click", async e => {
       await Utils.withButtonLock(e.currentTarget, "試聴音源を準備中...", async () => {
         try {
-          const url = await this.prepareStampPreview();
-          if (!url) return alert(this.editingTrackId ? "端末にダウンロード済みの音源がありません。先に楽曲をダウンロードするか、音源ファイルを選択してください。" : "先に音源ファイルを選択してください。");
-          if (App.audio.src !== url) {
-            App.resetPlayback();
-            App.preview = true;
-            App.audio.src = url;
-            App.audio.load();
-          }
-          if (App.audio.paused) await App.audio.play(); else App.audio.pause();
+          if (App.preview && this.previewUrl && App.audio.src === this.previewUrl && !App.audio.paused) App.audio.pause();
+          else await this.playStampPreview();
         } catch (err) {
           console.warn("[ISMusic:stamp] preview failed", err);
           alert(`試聴できません: ${err.message}`);
         }
       });
     });
+    document.getElementById("stampSeek").addEventListener("input", e => {
+      if (App.preview && Number.isFinite(App.audio.duration)) App.audio.currentTime = Number(e.target.value);
+    });
+    App.audio.addEventListener("loadedmetadata", () => this.syncStampSeek());
+    App.audio.addEventListener("durationchange", () => this.syncStampSeek());
     document.getElementById("btnStampNow").addEventListener("click", () => {
       if (!this.lines.length) load();
       const target = this.lines[this.cursorIndex];
@@ -260,10 +337,7 @@ const EditAndStampPlugin = {
       this.renderStampList();
     });
     document.getElementById("btnStampReload").addEventListener("click", load);
-    App.audio.addEventListener("timeupdate", () => {
-      const el = document.getElementById("stampNowTime");
-      if (el) el.textContent = `${Number(App.audio.currentTime || 0).toFixed(1)}s`;
-    });
+    App.audio.addEventListener("timeupdate", () => this.syncStampSeek());
   },
 
   renderStampList() {
@@ -387,14 +461,14 @@ const EditAndStampPlugin = {
     };
   },
 
-  async uploadTrackBundleToDrive({ artist, trackId, title, audioFile, coverFile, lyrics }) {
+  async uploadTrackBundleToDrive({ artist, trackId, title, audioFile, coverFile, lyrics, trackFolderId = "" }) {
     if (!DRIVE_UPLOAD_WEBHOOK_URL) return null;
 
     let result = {
       audioFileId: "",
       coverFileId: "",
       lyricsFileId: "",
-      trackFolderId: "",
+      trackFolderId,
       folderPath: artist.driveFolder || ""
     };
 
@@ -495,9 +569,17 @@ const EditAndStampPlugin = {
         let finalDriveFolder = artist.driveFolder || existingTrack?.driveFolder || "";
         let trackFolderId = existingTrack?.trackFolderId || "";
 
-        if ((audioFile || coverFile || lyricsText.trim()) && DRIVE_UPLOAD_WEBHOOK_URL) {
+        const lyricsChanged = lyricsText !== (existingTrack?.lyrics || "");
+        if ((audioFile || coverFile || (lyricsChanged && lyricsText.trim())) && DRIVE_UPLOAD_WEBHOOK_URL) {
           Utils.updateTask("track-submit", audioFile ? "音源をサーバーへアップロード中..." : "ジャケット・歌詞をサーバーへ保存中...");
-          const info = await this.uploadTrackBundleToDrive({ artist, trackId, title, audioFile, coverFile, lyrics: lyricsText });
+          let info;
+          try {
+            info = await this.uploadTrackBundleToDrive({ artist, trackId, title, audioFile, coverFile, lyrics: lyricsChanged || audioFile || coverFile ? lyricsText : "", trackFolderId });
+          } catch (err) {
+            if (audioFile || coverFile) throw err;
+            console.warn("[ISMusic:upload] lyrics mirror failed", err);
+            Utils.toast(`歌詞は保存しますが、サーバー側の歌詞ファイル同期に失敗しました: ${err.message}`);
+          }
           if (info?.audioFileId) driveFileId = info.audioFileId;
           if (info?.coverFileId) coverFileId = info.coverFileId;
           if (info?.lyricsFileId) lyricsFileId = info.lyricsFileId;
@@ -562,6 +644,10 @@ const EditAndStampPlugin = {
         const cloudItem = { ...trackObj, audioUrl: (trackObj.audioUrl && trackObj.audioUrl.startsWith("blob:")) ? "" : (trackObj.audioUrl || ""), updatedAt: Date.now() };
         if (typeof cloudItem.coverUrl === "string" && cloudItem.coverUrl.length > ISMusicConfig.maxFirestoreCoverLen) cloudItem.coverUrl = "";
         if (existingTrack) delete cloudItem.playCount;
+        if (existingTrack && trackNumber === (existingTrack.trackNumber ?? null)) delete cloudItem.trackNumber;
+        if (existingTrack && !audioFile && duration === (existingTrack.duration ?? null)) delete cloudItem.duration;
+        if (cloudItem.trackNumber === null && !(existingTrack && existingTrack.trackNumber != null)) delete cloudItem.trackNumber;
+        if (cloudItem.duration === null && !(existingTrack && existingTrack.duration != null && audioFile)) delete cloudItem.duration;
         Utils.updateTask("track-submit", "楽曲情報をサーバーへ保存中...");
         await firebase.firestore().collection("tracks").doc(String(trackObj.id)).set(cloudItem, { merge: true });
         Store.upsertTrack(trackObj);

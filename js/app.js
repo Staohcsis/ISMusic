@@ -21,6 +21,8 @@ const App = {
     Store.load();
     window.Preferences?.init();
     this.audio.volume = Number(document.getElementById("volBar")?.value || 0.8);
+    const version = document.getElementById("appVersion");
+    if (version) version.textContent = ISMusicConfig.appVersion;
     const audioHint = document.getElementById("audioUploadHint");
     if (audioHint) audioHint.textContent = `サーバーへ自動保管（${Utils.fmtBytes(ISMusicConfig.maxAudioUploadBytes).replace(".0 ", " ")}まで）`;
     try { await StorageEngine.init(); } catch (err) {
@@ -315,8 +317,7 @@ const App = {
       if (action === "playlist-play") window.PlaylistPlugin?.play(el.dataset.playlistId);
       if (action === "playlist-delete") window.PlaylistPlugin?.del(el.dataset.playlistId);
       if (action === "stamp-line") {
-        window.EditAndStampPlugin.cursorIndex = Number(el.dataset.index);
-        window.EditAndStampPlugin.renderStampList();
+        window.EditAndStampPlugin?.selectStampLine(Number(el.dataset.index));
       }
       if (action === "approve") window.FirebaseSyncPlugin?.approveRequest(el.dataset.requestId);
       if (action === "reject") window.FirebaseSyncPlugin?.rejectRequest(el.dataset.requestId);

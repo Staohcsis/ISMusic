@@ -3,6 +3,7 @@ const DRIVE_FETCH_PROXY_URL = "";
 const DRIVE_API_KEY = "AIzaSyCVKSHZYNOdMU2fl79T-sIdxdgFFSFdzNQ";
 
 const ISMusicConfig = {
+  appVersion: "1.0.0",
   driveTimeoutMs: 25000,
   maxAudioUploadBytes: 100 * 1024 * 1024,
   maxFirestoreCoverLen: 700000,
