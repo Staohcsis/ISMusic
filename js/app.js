@@ -61,8 +61,8 @@ const App = {
 
   setLyricsVisible(open) {
     this.lyricsOpen = open;
-    document.getElementById("lyricsPanel")?.classList.toggle("hidden", !open);
-    document.getElementById("nowCover")?.classList.toggle("hidden", open);
+    document.getElementById("view-nowPlaying")?.classList.toggle("lyrics-open", open);
+    document.getElementById("lyricsContainer")?.classList.toggle("hidden", !open);
     const btn = document.getElementById("btnNowLyrics");
     if (btn) {
       btn.setAttribute("aria-expanded", String(open));
@@ -810,7 +810,6 @@ const App = {
     if (!lines.length) { box.innerHTML = `<div class="empty">歌詞は登録されていません。</div>`; return; }
     box.innerHTML = lines.map((l, i) => `
       <div class="lyric-line" data-idx="${i}" data-action="lyric" data-index="${i}" role="button" tabindex="0">
-        ${l.time !== null ? `<span class="lyric-time">${Utils.fmtTime(l.time)}</span>` : ""}
         ${Utils.esc(l.text)}
       </div>
     `).join("");

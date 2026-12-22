@@ -609,13 +609,24 @@ window.runISMusicTests = async () => {
     });
 
     await test("lyrics stay hidden until explicitly opened", () => {
-      App.setLyricsVisible(false);
-      assert(document.getElementById("lyricsPanel").classList.contains("hidden"), "lyrics visible by default");
-      assert(!document.getElementById("nowCover").classList.contains("hidden"), "art hidden by default");
-      App.setLyricsVisible(true);
-      assert(!document.getElementById("lyricsPanel").classList.contains("hidden"), "lyrics button did not reveal lyrics");
-      assert(document.getElementById("nowCover").classList.contains("hidden"), "art not replaced by lyrics");
-      App.setLyricsVisible(false);
+      const lyrics = state.parsedLyrics, open = App.lyricsOpen;
+      try {
+        App.setLyricsVisible(false);
+        assert(document.getElementById("lyricsContainer").classList.contains("hidden"), "lyrics visible by default");
+        App.setLyricsVisible(true);
+        assert(!document.getElementById("lyricsContainer").classList.contains("hidden"), "lyrics button did not reveal lyrics");
+        if (matchMedia("(max-width: 820px)").matches) assert(getComputedStyle(document.getElementById("nowCover")).display === "none", "mobile art not replaced by lyrics");
+        else assert(getComputedStyle(document.getElementById("nowCover")).display !== "none", "desktop art hidden when lyrics opened");
+        state.parsedLyrics = Utils.parseLyrics("01:12.0|歌詞の本文\n次の行");
+        App.renderLyrics();
+        const lines = document.querySelectorAll("#lyricsContainer .lyric-line");
+        assert(lines.length === 2 && lines[0].textContent.trim() === "歌詞の本文" && !lines[0].querySelector(".lyric-time"), "lyric timestamps are visible");
+        assert(lines[0].dataset.index === "0" && state.parsedLyrics[0].time === 72, "lyric seeking data lost");
+      } finally {
+        state.parsedLyrics = lyrics;
+        App.renderLyrics();
+        App.setLyricsVisible(open);
+      }
     });
 
     await test("track cards open details and mobile player opens as a sheet", async () => {
@@ -675,6 +686,61 @@ window.runISMusicTests = async () => {
       assert(a.width === b.width && a.height === b.height && a.padding === b.padding, "lyrics and repeat controls differ");
       const panel = getComputedStyle(document.getElementById("lyricsPanel"));
       assert(panel.borderTopWidth === "0px" && panel.paddingTop === "10px" && panel.backgroundColor === "rgba(0, 0, 0, 0)", "lyrics panel is not borderless and blended");
+    });
+
+    await test("mobile lyrics fill the sheet and keep the title and controls anchored below", async () => {
+      if (!matchMedia("(max-width: 820px)").matches) return;
+      const navigate = App.navigate, open = App.lyricsOpen;
+      const scroll = document.getElementById("lyricsContainer"), html = scroll.innerHTML;
+      try {
+        App.navigate = original.navigate;
+        App.navigate("nowPlaying");
+        App.setLyricsVisible(true);
+        scroll.innerHTML = Array.from({ length: 30 }, (_, i) => `<div class="lyric-line">歌詞 ${i + 1}</div>`).join("");
+        await new Promise(resolve => setTimeout(resolve, 350));
+        const sheet = document.getElementById("view-nowPlaying").getBoundingClientRect();
+        const panel = document.getElementById("lyricsPanel").getBoundingClientRect();
+        const title = document.getElementById("nowTitle").getBoundingClientRect();
+        const options = document.querySelector(".now-options").getBoundingClientRect();
+        assert(panel.left - sheet.left <= 12 && sheet.right - panel.right <= 12, "lyrics do not reach the sheet edges");
+        assert(panel.height > sheet.height * 0.5, "lyrics do not use remaining vertical space");
+        assert(title.top >= panel.bottom && sheet.bottom - options.bottom <= 18, "title and controls are not anchored at the bottom");
+        assert(scroll.scrollHeight > scroll.clientHeight && scroll.clientHeight > panel.height - 65, "lyrics do not scroll within their expanded area");
+        App.setLyricsVisible(false);
+        const art = document.getElementById("nowCover").getBoundingClientRect();
+        const artTitle = document.getElementById("nowTitle").getBoundingClientRect();
+        assert(art.width > 0 && Math.abs(art.width - art.height) < 1, "artwork lost its square shape");
+        assert(Math.abs(artTitle.top - title.top) < 1, "title moves when switching between lyrics and artwork");
+      } finally {
+        scroll.innerHTML = html;
+        App.setLyricsVisible(open);
+        App.closeNowPlaying();
+        await new Promise(resolve => setTimeout(resolve, 350));
+        App.navigate = navigate;
+      }
+    });
+
+    await test("desktop player fills the screen with artwork and controls left and lyrics right", async () => {
+      if (matchMedia("(max-width: 820px)").matches) return;
+      const navigate = App.navigate, open = App.lyricsOpen;
+      try {
+        App.navigate = original.navigate;
+        App.navigate("nowPlaying");
+        App.setLyricsVisible(true);
+        await new Promise(resolve => setTimeout(resolve, 350));
+        const rect = id => document.getElementById(id).getBoundingClientRect();
+        const sheet = rect("view-nowPlaying"), art = rect("nowCover"), panel = rect("lyricsPanel"), title = rect("nowTitle");
+        const controls = document.querySelector(".now-controls").getBoundingClientRect();
+        assert(sheet.left === 0 && sheet.top === 0 && sheet.width >= innerWidth - 1 && sheet.height >= innerHeight - 1, "desktop player is not full screen");
+        assert(art.width > 0 && Math.abs(art.width - art.height) < 1 && art.right < panel.left, "desktop art is not square and to the left of lyrics");
+        assert(title.right <= panel.left && controls.right <= panel.left && panel.height > sheet.height * 0.6, "desktop controls are not left of the expanded lyrics");
+        assert(getComputedStyle(document.getElementById("lyricsContainer")).display !== "none", "desktop lyrics did not open");
+      } finally {
+        App.setLyricsVisible(open);
+        App.closeNowPlaying();
+        await new Promise(resolve => setTimeout(resolve, 350));
+        App.navigate = navigate;
+      }
     });
 
     await test("album tracks sort by number then Japanese title and detail shows duration and menu", () => {
