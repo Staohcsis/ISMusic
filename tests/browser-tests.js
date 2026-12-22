@@ -886,11 +886,11 @@ window.runISMusicTests = async () => {
       }
     });
 
-    await test("lyrics stay hidden until explicitly opened", () => {
+    await test("lyrics can be toggled without hiding desktop artwork", () => {
       const lyrics = state.parsedLyrics, open = App.lyricsOpen;
       try {
         App.setLyricsVisible(false);
-        assert(document.getElementById("lyricsContainer").classList.contains("hidden"), "lyrics visible by default");
+        assert(document.getElementById("lyricsContainer").classList.contains("hidden"), "explicitly closed lyrics remain visible");
         App.setLyricsVisible(true);
         assert(!document.getElementById("lyricsContainer").classList.contains("hidden"), "lyrics button did not reveal lyrics");
         if (matchMedia("(max-width: 820px)").matches) assert(getComputedStyle(document.getElementById("nowCover")).display === "none", "mobile art not replaced by lyrics");
@@ -916,6 +916,7 @@ window.runISMusicTests = async () => {
       assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "track details not opened");
       assert(document.getElementById("detailTitle").textContent === a.title, "wrong detail track");
       App.navigate("nowPlaying");
+      assert(App.lyricsOpen === !matchMedia("(max-width: 820px)").matches, "player did not use responsive lyrics default");
       await new Promise(resolve => setTimeout(resolve, 50));
       assert(document.body.classList.contains("player-expanded"), "player sheet not opened");
       assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "underlying detail hidden");
@@ -973,6 +974,7 @@ window.runISMusicTests = async () => {
       try {
         App.navigate = original.navigate;
         App.navigate("nowPlaying");
+        assert(!App.lyricsOpen, "mobile lyrics opened by default");
         App.setLyricsVisible(true);
         scroll.innerHTML = Array.from({ length: 30 }, (_, i) => `<div class="lyric-line">歌詞 ${i + 1}</div>`).join("");
         await new Promise(resolve => setTimeout(resolve, 350));
@@ -1004,7 +1006,7 @@ window.runISMusicTests = async () => {
       try {
         App.navigate = original.navigate;
         App.navigate("nowPlaying");
-        App.setLyricsVisible(true);
+        assert(App.lyricsOpen, "desktop lyrics did not open by default");
         await new Promise(resolve => setTimeout(resolve, 350));
         const rect = id => document.getElementById(id).getBoundingClientRect();
         const sheet = rect("view-nowPlaying"), art = rect("nowCover"), panel = rect("lyricsPanel"), title = rect("nowTitle");
@@ -1018,6 +1020,29 @@ window.runISMusicTests = async () => {
         App.closeNowPlaying();
         await new Promise(resolve => setTimeout(resolve, 350));
         App.navigate = navigate;
+      }
+    });
+
+    await test("active lyrics wrap without creating a horizontal scrollbar", () => {
+      const lyrics = state.parsedLyrics;
+      const box = document.getElementById("lyricsContainer");
+      const sheet = document.getElementById("view-nowPlaying"), hidden = sheet.classList.contains("hidden");
+      try {
+        sheet.classList.remove("hidden");
+        state.parsedLyrics = [{ time: 0, text: "長い歌詞".repeat(80) }];
+        App.renderLyrics();
+        App.setLyricsVisible(true);
+        const line = box.querySelector(".lyric-line");
+        line.classList.add("active");
+        assert(box.clientWidth > 0, "lyrics layout was not measured");
+        assert(getComputedStyle(box).overflowX === "hidden", "lyrics allow horizontal scrolling");
+        assert(getComputedStyle(line).overflowWrap === "anywhere", "long lyrics cannot wrap");
+        assert(getComputedStyle(line).transform === "none", "active lyric scales outside its container");
+        assert(box.scrollWidth <= box.clientWidth + 1, "active lyric creates horizontal overflow");
+      } finally {
+        state.parsedLyrics = lyrics;
+        App.renderLyrics();
+        sheet.classList.toggle("hidden", hidden);
       }
     });
 

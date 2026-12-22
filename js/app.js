@@ -20,6 +20,11 @@ const App = {
   async init() {
     Store.load();
     window.Preferences?.init();
+    this.setLyricsVisible(this.defaultLyricsVisible());
+    const mobile = window.matchMedia("(max-width: 820px)");
+    const syncLyrics = () => this.setLyricsVisible(this.defaultLyricsVisible());
+    if (mobile.addEventListener) mobile.addEventListener("change", syncLyrics);
+    else mobile.addListener(syncLyrics);
     this.audio.volume = Number(document.getElementById("volBar")?.value || 0.8);
     const version = document.getElementById("appVersion");
     if (version) version.textContent = ISMusicConfig.appVersion;
@@ -75,11 +80,13 @@ const App = {
     document.getElementById("btnLyrics")?.setAttribute("aria-expanded", String(open));
   },
 
+  defaultLyricsVisible() { return !window.matchMedia("(max-width: 820px)").matches; },
+
   openLyrics() {
     this.openingLyrics = true;
     this.navigate("nowPlaying");
     this.openingLyrics = false;
-    this.setLyricsVisible(!this.lyricsOpen);
+    this.setLyricsVisible(true);
   },
 
   openTrackDetail(id) {
@@ -512,7 +519,7 @@ const App = {
     if (view === "nowPlaying" && this.currentTrackId) this.syncPlayerCover(Store.state.tracks.find(t => t.id === this.currentTrackId));
     if (view === "account") window.Preferences?.syncControls();
     const currentVisible = document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)");
-    if (view === "nowPlaying" && currentVisible?.id !== "view-nowPlaying" && !this.openingLyrics) this.setLyricsVisible(false);
+    if (view === "nowPlaying" && currentVisible?.id !== "view-nowPlaying" && !this.openingLyrics) this.setLyricsVisible(this.defaultLyricsVisible());
     if (currentVisible && view === "nowPlaying" && !document.body.classList.contains("player-expanded")) {
       this.prevView = currentVisible.id.replace("view-", "") || "home";
     }
@@ -752,7 +759,7 @@ const App = {
     this.updateMediaSession(null);
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "none";
     this.renderLyrics();
-    this.setLyricsVisible(false);
+    this.setLyricsVisible(this.defaultLyricsVisible());
   },
 
   async playTrack(index, { keepQueue = false } = {}) {
@@ -760,7 +767,7 @@ const App = {
     if (!t) return;
     const request = ++this.playRequest;
     if (!keepQueue) this.queue = null;
-    if (this.currentTrackId !== t.id) this.setLyricsVisible(false);
+    if (this.currentTrackId !== t.id) this.setLyricsVisible(this.defaultLyricsVisible());
     this.currentTrackId = t.id;
     this.preview = false;
     this.playCounted = false;
@@ -875,7 +882,13 @@ const App = {
       document.querySelectorAll("#lyricsContainer .lyric-line").forEach((el, i) => {
         const active = i === nextIdx;
         el.classList.toggle("active", active);
-        if (active) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        const box = document.getElementById("lyricsContainer");
+        if (active && box && box.clientHeight) {
+          const top = box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - el.clientHeight) / 2;
+          const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+          if (typeof box.scrollTo === "function") box.scrollTo({ top: Math.max(0, top), left: 0, behavior });
+          else { box.scrollTop = Math.max(0, top); box.scrollLeft = 0; }
+        }
       });
     }
   },
