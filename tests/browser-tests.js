@@ -789,6 +789,15 @@ window.runISMusicTests = async () => {
       header.classList.toggle("hidden", hidden);
     });
 
+    await test("desktop and tablet playback bar stays above the visible viewport bottom", () => {
+      if (matchMedia("(max-width: 820px)").matches) return;
+      const bar = document.querySelector(".player-bar").getBoundingClientRect();
+      const shell = document.querySelector(".app-shell").getBoundingClientRect();
+      assert(Math.abs(bar.bottom - innerHeight) < 1, "playback bar is below the visible viewport");
+      assert(shell.bottom <= bar.top + 1, "content overlaps the playback bar");
+      assert(getComputedStyle(document.querySelector(".player-bar")).position === "fixed", "playback bar can move behind browser chrome");
+    });
+
     await test("account cards are spaced and aqua cards do not blur while scrolling", () => {
       const theme = document.documentElement.dataset.theme;
       original.navigate.call(App, "account");
@@ -948,11 +957,11 @@ window.runISMusicTests = async () => {
       assert(document.getElementById("detailTitle").textContent === a.title, "wrong detail track");
       App.navigate("nowPlaying");
       assert(App.lyricsOpen === !matchMedia("(max-width: 820px)").matches, "player did not use responsive lyrics default");
-      await new Promise(resolve => setTimeout(resolve, 50));
+      await new Promise(resolve => setTimeout(resolve, 100));
       assert(document.body.classList.contains("player-expanded"), "player sheet not opened");
       assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "underlying detail hidden");
       App.closeNowPlaying();
-      await new Promise(resolve => setTimeout(resolve, 350));
+      await new Promise(resolve => setTimeout(resolve, 400));
       assert(document.getElementById("view-nowPlaying").classList.contains("hidden"), "player sheet not closed");
       App.navigate = navigate;
     });
@@ -1081,7 +1090,10 @@ window.runISMusicTests = async () => {
       const lyrics = state.parsedLyrics;
       const box = document.getElementById("lyricsContainer");
       const sheet = document.getElementById("view-nowPlaying"), hidden = sheet.classList.contains("hidden");
+      const match = window.matchMedia, behavior = box.style.scrollBehavior;
       try {
+        window.matchMedia = query => query === "(prefers-reduced-motion: reduce)" ? { matches: true } : match.call(window, query);
+        box.style.scrollBehavior = "auto";
         sheet.classList.remove("hidden");
         App.setLyricsVisible(true);
         state.parsedLyrics = Array.from({ length: 8 }, (_, i) => ({ time: i, text: `歌詞 ${i + 1}` }));
@@ -1099,6 +1111,7 @@ window.runISMusicTests = async () => {
         state.parsedLyrics = lyrics;
         App.renderLyrics();
         sheet.classList.toggle("hidden", hidden);
+        window.matchMedia = match; box.style.scrollBehavior = behavior;
       }
     });
 

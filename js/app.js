@@ -535,7 +535,7 @@ const App = {
       sheet.setAttribute("aria-hidden", "false");
       backdrop.classList.remove("hidden");
       void sheet.offsetHeight;
-      requestAnimationFrame(() => document.body.classList.add("player-expanded"));
+      document.body.classList.add("player-expanded");
       return;
     }
     document.body.classList.toggle("player-expanded", view === "nowPlaying");

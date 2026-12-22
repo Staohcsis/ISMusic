@@ -22,6 +22,7 @@ body {
   background: var(--bg-base);
   color: var(--text-main);
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -35,7 +36,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .app-shell {
   display: flex;
   flex: 1;
-  height: calc(100vh - var(--player-h));
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -374,6 +375,7 @@ textarea { resize: vertical; min-height: 90px; line-height: 1.5; }
 }
 .player-bar {
   height: var(--player-h);
+  flex-shrink: 0;
   background: var(--bg-player);
   backdrop-filter: blur(18px);
   border-top: 1px solid var(--border);
@@ -420,7 +422,7 @@ input[type="range"] {
 
 .toast {
   position: fixed;
-  bottom: calc(var(--player-h) + 16px);
+  bottom: calc(var(--player-h) + 16px + env(safe-area-inset-bottom, 0px));
   right: 24px;
   background: #1b1b22;
   border: 1px solid rgba(255,255,255,0.16);
@@ -759,6 +761,11 @@ body.player-expanded .player-bar { display: none; }
 .album-track strong { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .album-track-number, .album-track-duration { color: var(--text-sub); font-size: 0.8rem; text-align: center; }
 .album-track .icon-btn { width: 32px; height: 32px; font-size: 1.3rem; }
+
+@media (min-width: 821px) {
+  body { padding-bottom: calc(var(--player-h) + env(safe-area-inset-bottom, 0px)); }
+  .player-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; height: calc(var(--player-h) + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
 
 @media (max-width: 820px) {
   .mobile-nav { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; min-height: 62px; border: 1px solid var(--border); border-radius: 999px; box-shadow: 0 12px 30px rgba(0,0,0,0.18); padding: 5px; }
