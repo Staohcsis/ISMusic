@@ -497,7 +497,7 @@ window.runISMusicTests = async () => {
         assert(tab.dataset.view === "registerArtist", "admin artist tab missing");
         assert(tab.getAttribute("aria-label") === "アーティスト編集", "admin artist edit label missing");
         assert(!document.getElementById("btnHeaderApprovals").classList.contains("hidden"), "admin header action missing");
-        if (matchMedia("(max-width: 820px)").matches) {
+        if (matchMedia(ISMusicConfig.mobileLayoutQuery).matches) {
           const label = tab.querySelector("span");
           assert(label.scrollWidth <= label.clientWidth, "admin artist tab label is clipped");
         }
@@ -509,7 +509,7 @@ window.runISMusicTests = async () => {
         let destination = "";
         App.navigate = view => { destination = view; };
         if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.renderRequests = () => {};
-        const mobile = matchMedia("(max-width: 820px)").matches;
+        const mobile = matchMedia(ISMusicConfig.mobileLayoutQuery).matches;
         assert(getComputedStyle(document.querySelector(".header-actions")).display === (mobile ? "flex" : "none"), "header controls use the wrong layout");
         if (mobile) document.getElementById("btnHeaderApprovals").click();
         else {
@@ -758,7 +758,7 @@ window.runISMusicTests = async () => {
         App.hydrateTrackDurations(track);
         await App.durationRequests.get(track.id);
         assert(track.duration === 180 && document.querySelector("#detailTracks .album-track-duration").textContent === "3:00", "missing duration not loaded into track row");
-        if (matchMedia("(max-width: 820px)").matches) {
+        if (matchMedia(ISMusicConfig.mobileLayoutQuery).matches) {
           document.body.classList.add("track-detail-view", "has-track");
           assert(parseFloat(getComputedStyle(document.getElementById("mainView")).paddingBottom) >= 210, "detail content can overlap mobile player");
         }
@@ -773,7 +773,7 @@ window.runISMusicTests = async () => {
       const hidden = header.classList.contains("hidden");
       header.classList.remove("hidden");
       const rect = header.getBoundingClientRect();
-      if (matchMedia("(max-width: 820px)").matches) assert(Math.abs(innerWidth - rect.right - 12) < 2, "account header not aligned right");
+      if (matchMedia(ISMusicConfig.mobileLayoutQuery).matches) assert(Math.abs(innerWidth - rect.right - 12) < 2, "account header not aligned right");
       else {
         assert(getComputedStyle(document.querySelector(".header-actions")).display === "none", "desktop header controls remain visible");
         assert(getComputedStyle(document.querySelector("#sidebarNav [data-view='account']")).display !== "none", "desktop account tab hidden");
@@ -790,12 +790,19 @@ window.runISMusicTests = async () => {
     });
 
     await test("desktop and tablet playback bar stays above the visible viewport bottom", () => {
-      if (matchMedia("(max-width: 820px)").matches) return;
+      if (matchMedia(ISMusicConfig.mobileLayoutQuery).matches) return;
       const bar = document.querySelector(".player-bar").getBoundingClientRect();
       const shell = document.querySelector(".app-shell").getBoundingClientRect();
       assert(Math.abs(bar.bottom - innerHeight) < 1, "playback bar is below the visible viewport");
       assert(shell.bottom <= bar.top + 1, "content overlaps the playback bar");
       assert(getComputedStyle(document.querySelector(".player-bar")).position === "fixed", "playback bar can move behind browser chrome");
+    });
+
+    await test("portrait iPads use mobile navigation while landscape tablets keep desktop controls", () => {
+      const mobile = matchMedia(ISMusicConfig.mobileLayoutQuery).matches;
+      assert(getComputedStyle(document.getElementById("mobileNav")).display === (mobile ? "grid" : "none"), "navigation does not follow the tablet breakpoint");
+      assert(getComputedStyle(document.querySelector(".player-bar")).display === (mobile ? "none" : "grid"), "playback layout does not follow the tablet breakpoint");
+      assert(App.defaultLyricsVisible() === !mobile, "lyrics default does not follow the tablet breakpoint");
     });
 
     await test("account cards are spaced and aqua cards do not blur while scrolling", () => {
@@ -933,7 +940,7 @@ window.runISMusicTests = async () => {
         assert(document.getElementById("lyricsContainer").classList.contains("hidden"), "explicitly closed lyrics remain visible");
         App.setLyricsVisible(true);
         assert(!document.getElementById("lyricsContainer").classList.contains("hidden"), "lyrics button did not reveal lyrics");
-        if (matchMedia("(max-width: 820px)").matches) assert(getComputedStyle(document.getElementById("nowCover")).display === "none", "mobile art not replaced by lyrics");
+        if (matchMedia(ISMusicConfig.mobileLayoutQuery).matches) assert(getComputedStyle(document.getElementById("nowCover")).display === "none", "mobile art not replaced by lyrics");
         else assert(getComputedStyle(document.getElementById("nowCover")).display !== "none", "desktop art hidden when lyrics opened");
         state.parsedLyrics = Utils.parseLyrics("01:12.0|歌詞の本文\n次の行");
         App.renderLyrics();
@@ -956,7 +963,7 @@ window.runISMusicTests = async () => {
       assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "track details not opened");
       assert(document.getElementById("detailTitle").textContent === a.title, "wrong detail track");
       App.navigate("nowPlaying");
-      assert(App.lyricsOpen === !matchMedia("(max-width: 820px)").matches, "player did not use responsive lyrics default");
+      assert(App.lyricsOpen === !matchMedia(ISMusicConfig.mobileLayoutQuery).matches, "player did not use responsive lyrics default");
       await new Promise(resolve => setTimeout(resolve, 100));
       assert(document.body.classList.contains("player-expanded"), "player sheet not opened");
       assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "underlying detail hidden");
@@ -967,7 +974,7 @@ window.runISMusicTests = async () => {
     });
 
     await test("mobile tabs and mini player use matching pill shapes", () => {
-      if (!matchMedia("(max-width: 820px)").matches) return;
+      if (!matchMedia(ISMusicConfig.mobileLayoutQuery).matches) return;
       assert(getComputedStyle(document.getElementById("mobileNav")).borderRadius === "999px", "tab shape not pill");
       assert(getComputedStyle(document.getElementById("miniPlayer")).borderRadius === "999px", "mini player shape not pill");
       const hidden = document.getElementById("miniPlayer").classList.contains("hidden");
@@ -1008,7 +1015,7 @@ window.runISMusicTests = async () => {
     });
 
     await test("mobile lyrics fill the sheet and keep the title and controls anchored below", async () => {
-      if (!matchMedia("(max-width: 820px)").matches) return;
+      if (!matchMedia(ISMusicConfig.mobileLayoutQuery).matches) return;
       const navigate = App.navigate, open = App.lyricsOpen;
       const scroll = document.getElementById("lyricsContainer"), html = scroll.innerHTML;
       try {
@@ -1041,7 +1048,7 @@ window.runISMusicTests = async () => {
     });
 
     await test("desktop player fills the screen with artwork and controls left and lyrics right", async () => {
-      if (matchMedia("(max-width: 820px)").matches) return;
+      if (matchMedia(ISMusicConfig.mobileLayoutQuery).matches) return;
       const navigate = App.navigate, open = App.lyricsOpen;
       try {
         App.navigate = original.navigate;
@@ -1239,7 +1246,7 @@ window.runISMusicTests = async () => {
 
     await test("mobile logout and player controls remain visible", async () => {
       if (window.setISMusicTestViewport) await window.setISMusicTestViewport(420);
-      if (!matchMedia("(max-width: 820px)").matches) return;
+      if (!matchMedia(ISMusicConfig.mobileLayoutQuery).matches) return;
       const logout = document.getElementById("btnMobileLogout");
       logout.classList.remove("hidden");
       assert(getComputedStyle(logout).display !== "none", "mobile logout hidden");

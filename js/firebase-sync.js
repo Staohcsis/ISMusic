@@ -282,7 +282,7 @@
       btns.forEach(btn => btn.addEventListener("click", () => loginAction(btn)));
     },
 
-    async signIn({ redirect = window.matchMedia("(max-width: 820px)").matches } = {}) {
+    async signIn({ redirect = window.matchMedia(ISMusicConfig.mobileLayoutQuery).matches } = {}) {
       const provider = new firebase.auth.GoogleAuthProvider();
       if (redirect) return this.auth.signInWithRedirect(provider);
       let timer;

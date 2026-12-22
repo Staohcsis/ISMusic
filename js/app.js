@@ -21,7 +21,7 @@ const App = {
     Store.load();
     window.Preferences?.init();
     this.setLyricsVisible(this.defaultLyricsVisible());
-    const mobile = window.matchMedia("(max-width: 820px)");
+    const mobile = window.matchMedia(ISMusicConfig.mobileLayoutQuery);
     const syncLyrics = () => this.setLyricsVisible(this.defaultLyricsVisible());
     if (mobile.addEventListener) mobile.addEventListener("change", syncLyrics);
     else mobile.addListener(syncLyrics);
@@ -80,7 +80,7 @@ const App = {
     document.getElementById("btnLyrics")?.setAttribute("aria-expanded", String(open));
   },
 
-  defaultLyricsVisible() { return !window.matchMedia("(max-width: 820px)").matches; },
+  defaultLyricsVisible() { return !window.matchMedia(ISMusicConfig.mobileLayoutQuery).matches; },
 
   openLyrics() {
     this.openingLyrics = true;
