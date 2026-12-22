@@ -58,12 +58,18 @@ const Utils = {
   },
   async fetchJson(url, options = {}) {
     if (!this.secureServiceUrl(url)) throw new Error("サービスURLはHTTPSで指定してください。");
+    if (typeof DRIVE_UPLOAD_WEBHOOK_URL !== "undefined" && url === DRIVE_UPLOAD_WEBHOOK_URL && window.location.protocol === "file:") {
+      throw new Error(`ローカルファイルからはアップロードできません。公開サイト（${ISMusicConfig.publicAppUrl}）を開いてください。`);
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ISMusicConfig.driveTimeoutMs);
     try {
       const res = await fetch(url, { ...options, signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
+      if (json?.error === "origin_not_allowed") {
+        throw new Error(`サーバーが送信元「${window.location.origin}」を許可していません。GASの許可オリジンを確認して再デプロイしてください。`);
+      }
       if (!json || json.ok !== true) throw new Error(json?.error || "サーバーが成功応答を返しませんでした。");
       return json;
     } finally { clearTimeout(timer); }

@@ -23,7 +23,9 @@
 - 現在の `ISMusicConfig.driveAccess` は `public` です。画面上のログイン必須設定では、公開 Drive ファイルを保護できません。公開してよい音源・画像だけを公開し、親フォルダの権限も確認してください。
 - ログイン済みユーザー限定にする場合は、`driveAccess` を `authenticated` にし、`driveFetchProxyUrl` に HTTPS の取得プロキシを設定してください。プロキシURLは、末尾にURLエンコードしたファイルIDを連結できる形式にします。例: `https://example.com/media?fileId=`。このモードでは公開 Drive URL へフォールバックせず、設定済みプロキシにだけ `Authorization: Bearer <Firebase ID token>` を送ります。GAS の公開 Webhook をそのまま取得プロキシとして指定することはできません。プロキシは認証付きのファイル取得を実装する必要があります。
 - GAS Webhook は URL の公開だけで操作できないようにし、Firebase ID トークンの署名・有効期限・対象プロジェクトを検証してください。`ownerUid`、フォルダID、`origin` はクライアントから送られる値なので単独で信頼しないでください。操作対象の所有者と管理者権限をサーバー側で照合してください。
+- アップロード時の `origin_not_allowed` は GAS 側の許可オリジン判定です。公開サイトは `https://staohcsis.github.io/ISMusic/`、ブラウザーが送るオリジンは末尾スラッシュなしの `https://staohcsis.github.io` です。GAS の許可リストをこの値で確認し、変更後は新しいバージョンをデプロイしてください。ローカルの `file://` / `null` は本番の許可リストに追加しないでください。ローカルHTTPで検証する場合だけ、使用する `http://localhost:4173` などを開発用に明示的に許可してください。
 - GAS 本体はこのリポジトリにはありません。取得プロキシや Webhook の実装・権限・デプロイは別途確認してください。
+- 音源・ジャケット・歌詞を差し替えた後は、Firestore に新しいIDを保存してから、既存の GAS `deleteTrackFolder` アクションへ古いファイルIDだけを送ってゴミ箱に移します。`trackFolderId` は送らず、曲フォルダ全体は削除しません。GAS の `tryTrashFile` が失敗を握りつぶす場合に備え、戻り値の `trashedCount` を確認します。
 
 ## 検証
 

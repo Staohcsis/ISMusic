@@ -522,6 +522,20 @@ const EditAndStampPlugin = {
     return result;
   },
 
+  async trashReplacedFiles(track, files) {
+    const ids = Object.fromEntries(Object.entries(files).filter(([, id]) => Boolean(id)));
+    if (!DRIVE_UPLOAD_WEBHOOK_URL || !Object.keys(ids).length) return;
+    const idToken = await this.getFirebaseIdToken();
+    const result = await Utils.fetchJson(DRIVE_UPLOAD_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "deleteTrackFolder", idToken, ownerUid: track.ownerId || Store.state.currentUser?.uid || "", ...ids, origin: window.location.origin })
+    });
+    if (typeof result.trashedCount !== "number" || result.trashedCount < Object.keys(ids).length) {
+      throw new Error("サーバーで古いファイルをすべて削除できませんでした。");
+    }
+  },
+
   bindTrackForm() {
     const form = document.getElementById("trackForm");
     const submitBtn = document.getElementById("trackSubmitBtn");
@@ -563,30 +577,32 @@ const EditAndStampPlugin = {
         console.log("[ISMusic:upload] 1:readFiles", { trackId, hasAudio: !!audioFile, audioSize: audioFile?.size || 0, hasCover: !!coverFile });
         const newCoverUrl = coverFile ? await Utils.prepareImage(coverFile) : "";
 
-        let driveFileId = document.getElementById("tDriveFileId").value.trim() || existingTrack?.driveFileId || "";
+        let driveFileId = existingTrack?.driveFileId || document.getElementById("tDriveFileId").value.trim() || "";
         let coverFileId = existingTrack?.coverFileId || "";
         let lyricsFileId = existingTrack?.lyricsFileId || "";
         let finalDriveFolder = artist.driveFolder || existingTrack?.driveFolder || "";
         let trackFolderId = existingTrack?.trackFolderId || "";
+        let uploaded;
 
         const lyricsChanged = lyricsText !== (existingTrack?.lyrics || "");
         if ((audioFile || coverFile || (lyricsChanged && lyricsText.trim())) && DRIVE_UPLOAD_WEBHOOK_URL) {
           Utils.updateTask("track-submit", audioFile ? "音源をサーバーへアップロード中..." : "ジャケット・歌詞をサーバーへ保存中...");
           let info;
           try {
-            info = await this.uploadTrackBundleToDrive({ artist, trackId, title, audioFile, coverFile, lyrics: lyricsChanged || audioFile || coverFile ? lyricsText : "", trackFolderId });
+            info = await this.uploadTrackBundleToDrive({ artist, trackId, title, audioFile, coverFile, lyrics: lyricsChanged ? lyricsText : "", trackFolderId });
           } catch (err) {
             if (audioFile || coverFile) throw err;
             console.warn("[ISMusic:upload] lyrics mirror failed", err);
             Utils.toast(`歌詞は保存しますが、サーバー側の歌詞ファイル同期に失敗しました: ${err.message}`);
           }
+          uploaded = info;
           if (info?.audioFileId) driveFileId = info.audioFileId;
           if (info?.coverFileId) coverFileId = info.coverFileId;
           if (info?.lyricsFileId) lyricsFileId = info.lyricsFileId;
           if (info?.trackFolderId) trackFolderId = info.trackFolderId;
           if (info?.folderPath) finalDriveFolder = info.folderPath;
         }
-        if (audioFile && !driveFileId) throw new Error("サーバーが音源IDを返しませんでした。");
+        if (audioFile && !uploaded?.audioFileId) throw new Error("サーバーが新しい音源IDを返しませんでした。以前の音源は維持されています。");
 
         const audioUrl = driveFileId ? this.buildDriveFileUrl(driveFileId) : (existingTrack?.audioUrl || "");
         const safeCoverForCloud = (newCoverUrl && newCoverUrl.length < ISMusicConfig.maxFirestoreCoverLen) ? newCoverUrl : "";
@@ -652,6 +668,27 @@ const EditAndStampPlugin = {
         await firebase.firestore().collection("tracks").doc(String(trackObj.id)).set(cloudItem, { merge: true });
         Store.upsertTrack(trackObj);
         Store.save();
+        if (existingTrack) {
+          const obsolete = {};
+          if (audioFile && existingTrack.driveFileId && existingTrack.driveFileId !== driveFileId) obsolete.driveFileId = existingTrack.driveFileId;
+          if (coverFile && existingTrack.coverFileId && existingTrack.coverFileId !== coverFileId) obsolete.coverFileId = existingTrack.coverFileId;
+          if (lyricsChanged && existingTrack.lyricsFileId && existingTrack.lyricsFileId !== lyricsFileId) obsolete.lyricsFileId = existingTrack.lyricsFileId;
+          if (Object.keys(obsolete).length) {
+            Utils.startTask(`replace-cleanup:${trackId}`, "差し替え前のファイルをサーバーから削除中...");
+            try {
+              await this.trashReplacedFiles(existingTrack, obsolete);
+              Utils.finishTask(`replace-cleanup:${trackId}`);
+            } catch (err) {
+              console.warn("[ISMusic:upload] old file cleanup failed", err);
+              Utils.finishTask(`replace-cleanup:${trackId}`, `新しいファイルは保存済みですが、古いファイルの削除に失敗しました: ${err.message}`, true);
+            }
+          }
+        }
+        if (audioFile && Store.state.objectUrls[trackId]) {
+          URL.revokeObjectURL(Store.state.objectUrls[trackId]);
+          delete Store.state.objectUrls[trackId];
+        }
+        if (audioFile && App.currentTrackId === trackId) App.resetPlayback();
         if (coverFile && App.coverObjectUrls[trackObj.id]) {
           URL.revokeObjectURL(App.coverObjectUrls[trackObj.id]);
           delete App.coverObjectUrls[trackObj.id];

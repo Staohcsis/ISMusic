@@ -262,6 +262,23 @@ window.runISMusicTests = async () => {
       assert(failed, "failure response accepted");
     });
 
+    await test("upload origin errors explain local files and GAS allowlists", async () => {
+      const fetch = window.fetch;
+      try {
+        if (window.location.protocol === "file:") {
+          let called = false;
+          window.fetch = async () => { called = true; return {}; };
+          let message = "";
+          try { await Utils.fetchJson(DRIVE_UPLOAD_WEBHOOK_URL, { method: "POST", body: "{}" }); } catch (err) { message = err.message; }
+          assert(!called && message.includes(ISMusicConfig.publicAppUrl), "local file upload was not explained");
+        }
+        window.fetch = async () => ({ ok: true, json: async () => ({ ok: false, error: "origin_not_allowed" }) });
+        let message = "";
+        try { await Utils.fetchJson("https://audit.invalid/drive"); } catch (err) { message = err.message; }
+        assert(message.includes("GAS") && message.includes(window.location.origin), "server origin rejection was not explained");
+      } finally { window.fetch = fetch; }
+    });
+
     await test("private Drive mode never falls back to a public URL or leaks tokens", async () => {
       const mode = ISMusicConfig.driveAccess;
       const proxy = ISMusicConfig.driveFetchProxyUrl;
@@ -634,6 +651,57 @@ window.runISMusicTests = async () => {
         firebase.auth = auth; firebase.firestore = firestore; if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.isReady = ready;
         EditAndStampPlugin.uploadTrackBundleToDrive = upload; Store.save = save; Store.upsertTrack = upsert;
       }
+    });
+
+    await test("replacing audio rejects a missing new ID instead of keeping the old ID", async () => {
+      if (!window.firebase) return;
+      const tracks = state.tracks, artists = state.artists, user = state.currentUser, editing = EditAndStampPlugin.editingTrackId;
+      const auth = firebase.auth, firestore = firebase.firestore, ready = window.FirebaseSyncPlugin?.isReady;
+      const upload = EditAndStampPlugin.uploadTrackBundleToDrive, duration = Utils.audioDuration, alert = window.alert;
+      const input = document.getElementById("tAudioFile"), descriptor = Object.getOwnPropertyDescriptor(input, "files");
+      try {
+        state.currentUser = { uid: "replace-owner" };
+        state.artists = [{ id: "replace-artist", ownerId: "replace-owner", name: "Artist" }];
+        state.tracks = [{ id: "replace-track", ownerId: "replace-owner", artistId: "replace-artist", title: "Old", lyrics: "same", driveFileId: "old-audio" }];
+        EditAndStampPlugin.editingTrackId = "replace-track";
+        document.getElementById("tArtistId").innerHTML = '<option value="replace-artist">Artist</option>';
+        document.getElementById("tTitle").value = "New";
+        document.getElementById("tLyrics").value = "same";
+        document.getElementById("tTrackNumber").value = "";
+        Object.defineProperty(input, "files", { configurable: true, value: [new File(["audio"], "new.wav", { type: "audio/wav" })] });
+        let saved, message = "", lyrics;
+        firebase.auth = () => ({ currentUser: { uid: "replace-owner" } });
+        firebase.firestore = () => ({ collection: () => ({ doc: () => ({ set: async data => { saved = data; } }) }) });
+        if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.isReady = true;
+        EditAndStampPlugin.uploadTrackBundleToDrive = async options => { lyrics = options.lyrics; return {}; };
+        Utils.audioDuration = async () => 1;
+        window.alert = value => { message = value; };
+        document.getElementById("trackForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await new Promise(resolve => setTimeout(resolve, 30));
+        assert(!saved && message.includes("新しい音源ID"), "old audio ID was accepted for replacement");
+        assert(lyrics === "", "unchanged lyrics were sent and could create a duplicate");
+      } finally {
+        state.tracks = tracks; state.artists = artists; state.currentUser = user; EditAndStampPlugin.editingTrackId = editing;
+        firebase.auth = auth; firebase.firestore = firestore; if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.isReady = ready;
+        EditAndStampPlugin.uploadTrackBundleToDrive = upload; Utils.audioDuration = duration; window.alert = alert;
+        if (descriptor) Object.defineProperty(input, "files", descriptor); else delete input.files;
+      }
+    });
+
+    await test("replacement cleanup trashes only old file IDs and verifies the count", async () => {
+      const fetch = Utils.fetchJson, token = EditAndStampPlugin.getFirebaseIdToken;
+      try {
+        EditAndStampPlugin.getFirebaseIdToken = async () => "token";
+        let payload;
+        Utils.fetchJson = async (url, options) => { payload = JSON.parse(options.body); return { ok: true, trashedCount: 2 }; };
+        await EditAndStampPlugin.trashReplacedFiles({ ownerId: "owner" }, { driveFileId: "old-audio", coverFileId: "old-cover", lyricsFileId: "" });
+        assert(payload.action === "deleteTrackFolder" && !("trackFolderId" in payload), "cleanup could trash the track folder");
+        assert(payload.ownerUid === "owner" && payload.driveFileId === "old-audio" && payload.coverFileId === "old-cover" && !("lyricsFileId" in payload), "cleanup did not send only old files");
+        Utils.fetchJson = async () => ({ ok: true, trashedCount: 0 });
+        let failed = false;
+        try { await EditAndStampPlugin.trashReplacedFiles({ ownerId: "owner" }, { driveFileId: "old-audio" }); } catch { failed = true; }
+        assert(failed, "partial cleanup was reported as success");
+      } finally { Utils.fetchJson = fetch; EditAndStampPlugin.getFirebaseIdToken = token; }
     });
 
     await test("all themes use glass and white hero search remains readable", () => {
