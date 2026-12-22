@@ -862,6 +862,15 @@ const App = {
     this.audio.currentTime = l.time;
     this.audio.play().catch(err => Utils.toast(`再生できません: ${err.message}`));
   },
+  scrollLyricIntoFocus(line) {
+    const box = document.getElementById("lyricsContainer");
+    if (!line || !box?.clientHeight) return;
+    const padding = parseFloat(getComputedStyle(box).paddingTop) || 0;
+    const top = box.scrollTop + line.getBoundingClientRect().top - box.getBoundingClientRect().top - padding;
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    if (typeof box.scrollTo === "function") box.scrollTo({ top: Math.max(0, top), left: 0, behavior });
+    else { box.scrollTop = Math.max(0, top); box.scrollLeft = 0; }
+  },
   onTimeUpdate() {
     const cur = this.audio.currentTime;
     document.getElementById("seekBar").value = cur;
@@ -882,13 +891,7 @@ const App = {
       document.querySelectorAll("#lyricsContainer .lyric-line").forEach((el, i) => {
         const active = i === nextIdx;
         el.classList.toggle("active", active);
-        const box = document.getElementById("lyricsContainer");
-        if (active && box && box.clientHeight) {
-          const top = box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - el.clientHeight) / 2;
-          const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-          if (typeof box.scrollTo === "function") box.scrollTo({ top: Math.max(0, top), left: 0, behavior });
-          else { box.scrollTop = Math.max(0, top); box.scrollLeft = 0; }
-        }
+        if (active) this.scrollLyricIntoFocus(el);
       });
     }
   },

@@ -46,6 +46,7 @@
       }
       document.getElementById("navUploadTrack")?.classList.toggle("hidden", !publishAllowed);
       document.getElementById("btnHeaderUpload")?.classList.toggle("hidden", !publishAllowed);
+      document.getElementById("navApprovals")?.classList.toggle("hidden", !Store.state.currentUser || !this.isAdmin());
       const navArtist = document.getElementById("navArtistManage");
       if (navArtist) {
         const label = navArtist.querySelector("span") || navArtist;

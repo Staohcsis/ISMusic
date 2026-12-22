@@ -488,8 +488,14 @@ window.runISMusicTests = async () => {
         let destination = "";
         App.navigate = view => { destination = view; };
         if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.renderRequests = () => {};
-        document.getElementById("btnHeaderApprovals").click();
-        assert(destination === "approvals", "admin header does not open approvals");
+        const mobile = matchMedia("(max-width: 820px)").matches;
+        assert(getComputedStyle(document.querySelector(".header-actions")).display === (mobile ? "flex" : "none"), "header controls use the wrong layout");
+        if (mobile) document.getElementById("btnHeaderApprovals").click();
+        else {
+          assert(!document.getElementById("navApprovals").classList.contains("hidden"), "desktop approvals tab hidden");
+          document.getElementById("navApprovals").click();
+        }
+        assert(destination === "approvals", "admin navigation does not open approvals");
         App.navigate = navigate;
         if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.renderRequests = render;
         assert(document.getElementById("brandRole").textContent === "ADMIN", "brand role missing");
@@ -741,12 +747,16 @@ window.runISMusicTests = async () => {
       }
     });
 
-    await test("account header stays at the right and retains its icon during busy actions", async () => {
+    await test("account controls use the sidebar on desktop and stay right-aligned on mobile", async () => {
       const header = document.getElementById("btnMobileLogout");
       const hidden = header.classList.contains("hidden");
       header.classList.remove("hidden");
       const rect = header.getBoundingClientRect();
-      assert(Math.abs(innerWidth - rect.right - (innerWidth <= 820 ? 12 : 24)) < 2, "account header not aligned right");
+      if (matchMedia("(max-width: 820px)").matches) assert(Math.abs(innerWidth - rect.right - 12) < 2, "account header not aligned right");
+      else {
+        assert(getComputedStyle(document.querySelector(".header-actions")).display === "none", "desktop header controls remain visible");
+        assert(getComputedStyle(document.querySelector("#sidebarNav [data-view='account']")).display !== "none", "desktop account tab hidden");
+      }
       assert(document.querySelector("#view-account #storageStats"), "storage stats not in account page");
       assert(!document.querySelector("#authBox #storageStats"), "storage stats still in sidebar");
       const button = document.createElement("button");
@@ -1039,6 +1049,31 @@ window.runISMusicTests = async () => {
         assert(getComputedStyle(line).overflowWrap === "anywhere", "long lyrics cannot wrap");
         assert(getComputedStyle(line).transform === "none", "active lyric scales outside its container");
         assert(box.scrollWidth <= box.clientWidth + 1, "active lyric creates horizontal overflow");
+      } finally {
+        state.parsedLyrics = lyrics;
+        App.renderLyrics();
+        sheet.classList.toggle("hidden", hidden);
+      }
+    });
+
+    await test("focused lyrics align at the top and earlier lines scroll out of view", async () => {
+      const lyrics = state.parsedLyrics;
+      const box = document.getElementById("lyricsContainer");
+      const sheet = document.getElementById("view-nowPlaying"), hidden = sheet.classList.contains("hidden");
+      try {
+        sheet.classList.remove("hidden");
+        App.setLyricsVisible(true);
+        state.parsedLyrics = Array.from({ length: 8 }, (_, i) => ({ time: i, text: `歌詞 ${i + 1}` }));
+        App.renderLyrics();
+        const lines = box.querySelectorAll(".lyric-line");
+        App.scrollLyricIntoFocus(lines[3]);
+        await new Promise(resolve => setTimeout(resolve, 400));
+        const padding = parseFloat(getComputedStyle(box).paddingTop) || 0;
+        assert(Math.abs(lines[3].getBoundingClientRect().top - box.getBoundingClientRect().top - padding) < 2, "focused lyric is not at the top");
+        assert(lines[0].getBoundingClientRect().bottom < box.getBoundingClientRect().top, "earlier lyric did not scroll out");
+        App.scrollLyricIntoFocus(lines[7]);
+        await new Promise(resolve => setTimeout(resolve, 400));
+        assert(Math.abs(lines[7].getBoundingClientRect().top - box.getBoundingClientRect().top - padding) < 2, "last lyric cannot reach the top");
       } finally {
         state.parsedLyrics = lyrics;
         App.renderLyrics();
