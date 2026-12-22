@@ -444,6 +444,7 @@ window.runISMusicTests = async () => {
       const admin = AuthzPlugin.isAdminUser;
       const artists = state.artists;
       const tab = document.getElementById("mobileRoleTab");
+      const openArtist = EditAndStampPlugin.openMyArtistOrRequest;
       try {
         state.currentUser = { uid: "role-user" };
         state.artists = [];
@@ -455,11 +456,139 @@ window.runISMusicTests = async () => {
         assert(tab.dataset.view === "registerArtist", "creator tab missing");
         AuthzPlugin.isAdminUser = true;
         AuthzPlugin.applyRoleUI();
-        assert(tab.dataset.view === "approvals", "admin tab missing");
+        assert(tab.dataset.view === "registerArtist", "admin artist tab missing");
+        assert(tab.getAttribute("aria-label") === "アーティスト編集", "admin artist edit label missing");
+        assert(!document.getElementById("btnHeaderApprovals").classList.contains("hidden"), "admin header action missing");
+        if (matchMedia("(max-width: 820px)").matches) {
+          const label = tab.querySelector("span");
+          assert(label.scrollWidth <= label.clientWidth, "admin artist tab label is clipped");
+        }
+        let opened = false;
+        EditAndStampPlugin.openMyArtistOrRequest = async () => { opened = true; };
+        tab.click();
+        assert(opened, "admin artist tab does not open artist editing");
+        const navigate = App.navigate, render = window.FirebaseSyncPlugin?.renderRequests;
+        let destination = "";
+        App.navigate = view => { destination = view; };
+        if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.renderRequests = () => {};
+        document.getElementById("btnHeaderApprovals").click();
+        assert(destination === "approvals", "admin header does not open approvals");
+        App.navigate = navigate;
+        if (window.FirebaseSyncPlugin) window.FirebaseSyncPlugin.renderRequests = render;
         assert(document.getElementById("brandRole").textContent === "ADMIN", "brand role missing");
       } finally {
         state.currentUser = user; AuthzPlugin.isAdminUser = admin; state.artists = artists;
+        EditAndStampPlugin.openMyArtistOrRequest = openArtist;
         AuthzPlugin.applyRoleUI();
+      }
+    });
+
+    await test("track forms fit narrow screens without clipping BPM or file controls", () => {
+      const section = document.getElementById("view-uploadTrack");
+      const hidden = section.classList.contains("hidden");
+      section.classList.remove("hidden");
+      try {
+        const form = document.getElementById("trackForm").getBoundingClientRect();
+        for (const id of ["tBpm", "tAudioFile", "tCoverFile"]) {
+          const input = document.getElementById(id).getBoundingClientRect();
+          assert(input.left >= form.left + 10 && input.right <= form.right - 10, `${id} overflows its form`);
+        }
+        assert(document.getElementById("trackForm").scrollWidth <= document.getElementById("trackForm").clientWidth + 1, "track form scrolls horizontally");
+      } finally { section.classList.toggle("hidden", hidden); }
+    });
+
+    await test("home play icon is centered inside its circular button", () => {
+      const wrapper = document.createElement("div");
+      wrapper.style.width = "180px";
+      wrapper.innerHTML = App.trackCardHtml(a, 0);
+      document.body.appendChild(wrapper);
+      try {
+        const button = wrapper.querySelector(".card-play").getBoundingClientRect();
+        const icon = wrapper.querySelector(".card-play .icon");
+        const box = icon.getBoundingClientRect();
+        assert(Math.abs((box.left + box.width / 2) - (button.left + button.width / 2)) < 1, "play icon is horizontally shifted");
+        assert(Math.abs((box.top + box.height / 2) - (button.top + button.height / 2)) < 1, "play icon is vertically shifted");
+        assert(getComputedStyle(icon).marginLeft === "0px", "play icon still has a manual offset");
+        const shape = document.querySelector("#icon-play path").getBBox();
+        assert(Math.abs(shape.x + shape.width / 2 - 12) < 0.1, "play triangle shape is off-center");
+      } finally { wrapper.remove(); }
+    });
+
+    await test("stamp preview uses a downloaded editing track without selecting a file", async () => {
+      const editing = EditAndStampPlugin.editingTrackId, preview = EditAndStampPlugin.previewUrl, previewTrack = EditAndStampPlugin.previewTrackId;
+      const getAudio = StorageEngine.getAudioBlob, alert = window.alert, wasPreview = App.preview;
+      try {
+        EditAndStampPlugin.clearStampPreview();
+        EditAndStampPlugin.editingTrackId = a.id;
+        const calls = [];
+        StorageEngine.getAudioBlob = async id => { calls.push(id); return new Blob(["audio"], { type: "audio/mpeg" }); };
+        document.getElementById("btnStampPlay").click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert(calls.includes(a.id) && App.preview && EditAndStampPlugin.previewTrackId === a.id, "cached editing audio not used");
+        EditAndStampPlugin.clearStampPreview();
+        StorageEngine.getAudioBlob = async () => null;
+        let message = "";
+        window.alert = value => { message = value; };
+        document.getElementById("btnStampPlay").click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert(message.includes("ダウンロード"), "missing cached audio gives no guidance");
+      } finally {
+        EditAndStampPlugin.clearStampPreview();
+        EditAndStampPlugin.editingTrackId = editing; EditAndStampPlugin.previewUrl = preview; EditAndStampPlugin.previewTrackId = previewTrack;
+        StorageEngine.getAudioBlob = getAudio; window.alert = alert; App.preview = wasPreview;
+      }
+    });
+
+    await test("navigation resets scrolling and zoom stays disabled", () => {
+      const navigate = App.navigate;
+      const main = document.getElementById("mainView");
+      const filler = document.createElement("div");
+      filler.style.height = "2000px";
+      main.appendChild(filler);
+      try {
+        App.navigate = original.navigate;
+        main.scrollTop = 200;
+        App.navigate("search");
+        assert(main.scrollTop === 0, "navigation retained scroll position");
+        const viewport = document.querySelector('meta[name="viewport"]').content;
+        assert(viewport.includes("maximum-scale=1.0") && viewport.includes("user-scalable=no"), "zoom is not disabled");
+      } finally { filler.remove(); App.navigate = navigate; }
+    });
+
+    await test("all themes use glass and white hero search remains readable", () => {
+      const theme = Preferences.theme;
+      try {
+        for (const value of ["black", "white", "aqua"]) {
+          Preferences.setTheme(value);
+          assert(getComputedStyle(document.querySelector(".header-account")).backdropFilter.includes("blur"), `${value} lacks glass surfaces`);
+        }
+        Preferences.setTheme("white");
+        const button = document.querySelector(".hero-actions [data-view='search']");
+        assert(getComputedStyle(button).color === "rgb(255, 255, 255)", "white theme search button is invisible");
+        assert(getComputedStyle(button).backgroundColor !== "rgba(0, 0, 0, 0)", "white theme search button has no surface");
+      } finally { Preferences.setTheme(theme); }
+    });
+
+    await test("track detail loads missing playback duration and leaves mobile safe space", async () => {
+      const tracks = state.tracks, detail = App.detailTrackId, getAudio = StorageEngine.getAudioBlob, resolve = StorageEngine.resolveSourceUrl, duration = Utils.audioDuration, save = Store.save;
+      const track = { id: "audit-duration", title: "Duration", artistId: "audit-artist", album: "Single", driveFileId: "duration-file" };
+      try {
+        state.tracks = [track]; App.detailTrackId = track.id;
+        StorageEngine.getAudioBlob = async () => null;
+        StorageEngine.resolveSourceUrl = () => "https://example.test/audio";
+        Utils.audioDuration = async () => 180;
+        Store.save = () => {};
+        App.durationRequests.delete(track.id);
+        App.hydrateTrackDurations(track);
+        await App.durationRequests.get(track.id);
+        assert(track.duration === 180 && document.querySelector("#detailTracks .album-track-duration").textContent === "3:00", "missing duration not loaded into track row");
+        if (matchMedia("(max-width: 820px)").matches) {
+          document.body.classList.add("track-detail-view", "has-track");
+          assert(parseFloat(getComputedStyle(document.getElementById("mainView")).paddingBottom) >= 180, "detail content can overlap mobile player");
+        }
+      } finally {
+        state.tracks = tracks; App.detailTrackId = detail; StorageEngine.getAudioBlob = getAudio; StorageEngine.resolveSourceUrl = resolve; Utils.audioDuration = duration; Store.save = save;
+        App.durationRequests.delete(track.id); document.body.classList.remove("track-detail-view");
       }
     });
 

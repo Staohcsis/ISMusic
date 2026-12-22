@@ -5,6 +5,7 @@ const EditAndStampPlugin = {
   cursorIndex: 0,
   lines: [],
   previewUrl: null,
+  previewTrackId: null,
   imagePreviews: {},
 
   init() {
@@ -108,12 +109,34 @@ const EditAndStampPlugin = {
     this.lines = [];
     this.cursorIndex = 0;
     this.renderStampList();
-    if (this.previewUrl) {
-      URL.revokeObjectURL(this.previewUrl);
-      this.previewUrl = null;
-      if (App.preview) App.resetPlayback();
-    }
+    this.clearStampPreview();
     App.renderArtistSelect();
+  },
+
+  clearStampPreview() {
+    if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
+    this.previewUrl = null;
+    this.previewTrackId = null;
+    if (App.preview) App.resetPlayback();
+  },
+
+  async prepareStampPreview() {
+    const file = document.getElementById("tAudioFile").files[0];
+    if (file) {
+      if (this.previewUrl && this.previewTrackId === null) return this.previewUrl;
+      this.clearStampPreview();
+      this.previewUrl = URL.createObjectURL(file);
+      return this.previewUrl;
+    }
+    const trackId = this.editingTrackId;
+    if (!trackId) return null;
+    if (this.previewUrl && this.previewTrackId === trackId) return this.previewUrl;
+    const blob = await StorageEngine.getAudioBlob(trackId);
+    if (!blob || this.editingTrackId !== trackId) return null;
+    this.clearStampPreview();
+    this.previewUrl = URL.createObjectURL(blob);
+    this.previewTrackId = trackId;
+    return this.previewUrl;
   },
 
   async getFirebaseIdToken() {
@@ -202,23 +225,30 @@ const EditAndStampPlugin = {
     document.getElementById("tAudioFile")?.addEventListener("change", (e) => {
       const f = e.target.files[0];
       if (f) {
-        if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
-        App.resetPlayback();
+        this.clearStampPreview();
         this.previewUrl = URL.createObjectURL(f);
         App.preview = true;
         App.audio.src = this.previewUrl;
         App.audio.load();
-      }
+      } else this.clearStampPreview();
     });
-    document.getElementById("btnStampPlay").addEventListener("click", () => {
-      if (!this.previewUrl) return alert("先に音源ファイルを選んでください。");
-      if (App.audio.src !== this.previewUrl) {
-        App.resetPlayback();
-        App.preview = true;
-        App.audio.src = this.previewUrl;
-        App.audio.load();
-      }
-      if (App.audio.paused) App.audio.play().catch(err => alert(`試聴できません: ${err.message}`)); else App.audio.pause();
+    document.getElementById("btnStampPlay").addEventListener("click", async e => {
+      await Utils.withButtonLock(e.currentTarget, "試聴音源を準備中...", async () => {
+        try {
+          const url = await this.prepareStampPreview();
+          if (!url) return alert(this.editingTrackId ? "端末にダウンロード済みの音源がありません。先に楽曲をダウンロードするか、音源ファイルを選択してください。" : "先に音源ファイルを選択してください。");
+          if (App.audio.src !== url) {
+            App.resetPlayback();
+            App.preview = true;
+            App.audio.src = url;
+            App.audio.load();
+          }
+          if (App.audio.paused) await App.audio.play(); else App.audio.pause();
+        } catch (err) {
+          console.warn("[ISMusic:stamp] preview failed", err);
+          alert(`試聴できません: ${err.message}`);
+        }
+      });
     });
     document.getElementById("btnStampNow").addEventListener("click", () => {
       if (!this.lines.length) load();

@@ -12,6 +12,7 @@ const App = {
   lyricsOpen: false,
   detailTrackId: null,
   detailPrevView: "home",
+  durationRequests: new Map(),
   deviceSelection: new Set(),
   deviceTracks: [],
   hooks: { onInit: [], onTrackPlay: [], onRender: [] },
@@ -115,9 +116,33 @@ const App = {
       <div class="album-track" data-action="album-track" data-track-id="${Utils.esc(item.id)}" role="button" tabindex="0">
         <span class="album-track-number">${item.trackNumber || index + 1}</span>
         <strong>${Utils.esc(item.title || "楽曲")}</strong>
-        <span class="album-track-duration">${Number.isFinite(item.duration) && item.duration > 0 ? Utils.fmtTime(item.duration) : "—"}</span>
+        <span class="album-track-duration" title="${Number.isFinite(item.duration) && item.duration > 0 ? "再生時間" : "再生時間を取得できていません"}">${Number.isFinite(item.duration) && item.duration > 0 ? Utils.fmtTime(item.duration) : "--:--"}</span>
         <button type="button" class="icon-btn" data-action="menu" data-track-id="${Utils.esc(item.id)}" aria-label="メニュー">⋮</button>
       </div>`).join("");
+  },
+
+  hydrateTrackDurations(track) {
+    for (const item of Store.albumTracks(track)) {
+      if ((Number.isFinite(item.duration) && item.duration > 0) || this.durationRequests.has(item.id)) continue;
+      const source = StorageEngine.resolveSourceUrl(item);
+      const publicSource = ISMusicConfig.driveAccess === "public" && typeof source === "string" && /^(https?:|blob:|data:)/i.test(source) ? source : "";
+      if (!StorageEngine.savedIds.has(item.id) && !publicSource) continue;
+      const pending = (async () => {
+        try {
+          const cached = await StorageEngine.getAudioBlob(item.id);
+          const audio = cached || publicSource;
+          if (!audio) return;
+          const duration = await Utils.audioDuration(audio);
+          if (!Number.isFinite(duration) || duration <= 0) return;
+          const current = Store.state.tracks.find(t => t.id === item.id);
+          if (!current) return;
+          current.duration = duration;
+          Store.save();
+          if (this.detailTrackId) this.renderTrackDetail();
+        } catch (err) { console.warn("[ISMusic:duration] metadata failed", item.id, err); }
+      })();
+      this.durationRequests.set(item.id, pending);
+    }
   },
 
   updateMediaSession(track = Store.state.tracks.find(t => t.id === this.currentTrackId)) {
@@ -413,6 +438,10 @@ const App = {
       window.EditAndStampPlugin?.resetTrackForm();
       this.navigate("uploadTrack");
     });
+    document.getElementById("btnHeaderApprovals")?.addEventListener("click", () => {
+      window.FirebaseSyncPlugin?.renderRequests();
+      this.navigate("approvals");
+    });
     document.getElementById("btnCancelTrack")?.addEventListener("click", () => {
       window.EditAndStampPlugin?.resetTrackForm();
       this.navigate("home");
@@ -498,6 +527,7 @@ const App = {
       return;
     }
     document.body.classList.toggle("player-expanded", view === "nowPlaying");
+    document.body.classList.toggle("track-detail-view", view === "trackDetail");
     document.querySelectorAll("#mainView > section").forEach(sec => sec.classList.add("hidden"));
     const target = document.getElementById(`view-${view}`);
     if (target) { target.classList.remove("hidden"); target.removeAttribute("aria-hidden"); }
@@ -511,7 +541,10 @@ const App = {
     if (view === "library") this.renderLibraryContent();
     if (view === "search") window.SearchPlugin?.applyFilters();
     if (view === "approvals") window.FirebaseSyncPlugin?.renderRequests();
-    if (view === "trackDetail") this.renderTrackDetail();
+    if (view === "trackDetail") { this.renderTrackDetail(); this.hydrateTrackDurations(Store.state.tracks.find(t => t.id === this.detailTrackId)); }
+    const main = document.getElementById("mainView");
+    if (main) main.scrollTop = 0;
+    window.scrollTo(0, 0);
   },
 
   renderAll() {
@@ -798,6 +831,7 @@ const App = {
         await StorageEngine.removeTrackCache(trackId);
       }
       await StorageEngine.fetchAndCacheTrack(track);
+      this.durationRequests.delete(trackId);
       await this.hydrateCoverUrls([track]);
     } catch (err) {
       Utils.toast(`ダウンロード失敗: ${err.message}`);

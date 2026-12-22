@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>ISMusic — Music Library</title>
   <link rel="icon" id="appFavicon" type="image/png" href="./assets/app-icon-dark.png" />
   <link rel="apple-touch-icon" href="./assets/app-icon-touch.png" />
@@ -18,7 +18,7 @@
     <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
     <symbol id="icon-artist" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
     <symbol id="icon-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6ZM8 12l3 3 5-6"/></symbol>
-    <symbol id="icon-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M6 5 18 12 6 19Z"/></symbol>
     <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
     <symbol id="icon-prev" viewBox="0 0 24 24"><path d="M5 5v14m14-14L8 12l11 7Z"/></symbol>
     <symbol id="icon-next" viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7Z"/></symbol>
@@ -361,9 +361,12 @@
     </main>
   </div>
 
-  <button type="button" class="header-account hidden" id="btnMobileLogout" aria-label="アカウント設定">
-    <span id="headerUserName">アカウント</span><span class="header-avatar" aria-hidden="true"><img id="headerAvatarImage" class="hidden" alt=""><span id="headerAvatarInitial">G</span></span>
-  </button>
+  <div class="header-actions">
+    <button type="button" class="header-approvals hidden" id="btnHeaderApprovals" aria-label="承認管理" title="承認管理"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span class="header-approvals-label">承認管理</span></button>
+    <button type="button" class="header-account hidden" id="btnMobileLogout" aria-label="アカウント設定">
+      <span id="headerUserName">アカウント</span><span class="header-avatar" aria-hidden="true"><img id="headerAvatarImage" class="hidden" alt=""><span id="headerAvatarInitial">G</span></span>
+    </button>
+  </div>
 
   <div class="context-menu hidden" id="trackMenu"></div>
   <div class="toast hidden" id="toastEl" role="status" aria-live="polite"></div>

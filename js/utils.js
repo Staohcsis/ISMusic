@@ -75,17 +75,20 @@ const Utils = {
     r.onerror = rej;
     r.readAsDataURL(file);
   }),
-  audioDuration(file) {
-    if (!file) return Promise.resolve(null);
+  audioDuration(source) {
+    if (!source) return Promise.resolve(null);
     return new Promise(resolve => {
       const audio = new Audio();
-      const url = URL.createObjectURL(file);
+      const objectUrl = typeof source === "string" ? "" : URL.createObjectURL(source);
+      const url = objectUrl || source;
       const done = value => {
         clearTimeout(timer);
         audio.onloadedmetadata = null; audio.onerror = null;
-        audio.removeAttribute("src"); audio.load(); URL.revokeObjectURL(url); resolve(value);
+        audio.removeAttribute("src"); audio.load();
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        resolve(value);
       };
-      const timer = setTimeout(() => done(null), 5000);
+      const timer = setTimeout(() => done(null), 8000);
       audio.preload = "metadata";
       audio.onloadedmetadata = () => done(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null);
       audio.onerror = () => done(null);

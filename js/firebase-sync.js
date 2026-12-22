@@ -52,14 +52,18 @@
         label.textContent = this.getMyPrimaryArtist() ? "アーティスト編集" : "アーティスト申請";
       }
       const roleTab = document.getElementById("mobileRoleTab");
+      document.getElementById("btnHeaderApprovals")?.classList.toggle("hidden", !Store.state.currentUser || !this.isAdmin());
       if (roleTab) {
         const user = Store.state.currentUser;
         const admin = this.isAdmin();
-        const creator = this.canPublish() && !admin;
+        const creator = this.canPublish();
         roleTab.classList.toggle("hidden", !user);
-        roleTab.dataset.view = admin ? "approvals" : (creator ? "registerArtist" : "account");
-        roleTab.querySelector("span").textContent = admin ? "管理" : (creator ? "アーティスト" : "アカウント");
-        roleTab.querySelector("use").setAttribute("href", admin ? "#icon-shield" : (creator ? "#icon-artist" : "#icon-settings"));
+        roleTab.dataset.view = creator ? "registerArtist" : "account";
+        roleTab.querySelector("span").textContent = creator ? "アーティスト" : "アカウント";
+        roleTab.querySelector("use").setAttribute("href", creator ? "#icon-artist" : "#icon-settings");
+        document.getElementById("mobileNav")?.classList.toggle("admin-tabs", Boolean(user && admin));
+        if (admin) roleTab.setAttribute("aria-label", this.getMyPrimaryArtist() ? "アーティスト編集" : "アーティスト登録");
+        else roleTab.removeAttribute("aria-label");
       }
       App.renderArtistSelect();
     }
@@ -451,6 +455,12 @@
       navBtn?.classList.remove("hidden");
       AuthzPlugin.reqUnsub = this.db.collection("artistRequests").where("status", "==", "pending").onSnapshot((snap) => {
         AuthzPlugin.requests = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+        const header = document.getElementById("btnHeaderApprovals");
+        if (header) {
+          const label = header.querySelector("span");
+          if (label) label.textContent = AuthzPlugin.requests.length ? `承認管理 (${AuthzPlugin.requests.length})` : "承認管理";
+          header.setAttribute("aria-label", label?.textContent || "承認管理");
+        }
         if (navBtn) {
           const label = navBtn.querySelector("span") || navBtn;
           label.textContent = AuthzPlugin.requests.length ? `承認待ち (${AuthzPlugin.requests.length})` : "承認待ち";
