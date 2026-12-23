@@ -144,9 +144,9 @@ const Preferences = {
     this.syncHeader();
     this.syncAvatarPreview();
   },
-  clearProfile() {
+  clearProfile(uid = this.uid) {
     for (const name of ["profile_name", "profile_photo", "profile_photo_name", "theme", "repeat"]) {
-      try { localStorage.removeItem(this.key(name)); } catch {}
+      try { localStorage.removeItem(this.key(name, uid)); } catch {}
     }
     if (this.avatarPreviewUrl) URL.revokeObjectURL(this.avatarPreviewUrl);
     this.avatarPreviewUrl = null;

@@ -151,8 +151,7 @@ const Store = {
       }));
     } catch (e) { console.warn("play history save failed", e); }
   },
-  clearPersonal() {
-    const uid = this.state.currentUser?.uid;
+  clearPersonal(uid = this.state.currentUser?.uid) {
     if (!uid) return;
     [this.LIB_KEY, this.PLAY_KEY, this.LIB_SYNC_KEY, window.PlaylistPlugin?.PLAYLIST_KEY].filter(Boolean)
       .forEach(key => localStorage.removeItem(this.personalKey(key, uid)));
@@ -160,6 +159,7 @@ const Store = {
     if (localStorage.getItem(this.LEGACY_OWNER_KEY) === uid) {
       [this.LIB_KEY, this.PLAY_KEY, window.PlaylistPlugin?.PLAYLIST_KEY].filter(Boolean)
         .forEach(key => localStorage.removeItem(key));
+      localStorage.removeItem(this.LEGACY_OWNER_KEY);
     }
     this.state.myLibraryIds = [];
     this.state.myLibraryAddedAt = {};
@@ -167,7 +167,7 @@ const Store = {
     this.state.genreCounts = {};
     this.state.totalPlayCount = 0;
     window.PlaylistPlugin?.reset();
-    window.Preferences?.clearProfile();
+    window.Preferences?.clearProfile(uid);
   },
   isInLibrary(trackId) {
     return this.state.myLibraryIds.includes(trackId);

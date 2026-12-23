@@ -232,15 +232,6 @@
           try {
             await user.reauthenticateWithPopup(new firebase.auth.GoogleAuthProvider());
             if (this.auth.currentUser?.uid !== uid) throw new Error("アカウントが変更されました。再度お試しください。");
-            const idToken = await user.getIdToken();
-            if (DRIVE_UPLOAD_WEBHOOK_URL) {
-              await Utils.fetchJson(DRIVE_UPLOAD_WEBHOOK_URL, {
-                method: "POST",
-                headers: { "Content-Type": "text/plain;charset=utf-8" },
-                body: JSON.stringify({ action: "deleteUserDriveFolder", ownerUid: uid, idToken, origin: window.location.origin })
-              });
-            }
-
             const [myTracks, myArtists, myReqs, myAlbums] = await Promise.all([
               this.db.collection("tracks").where("ownerId", "==", uid).get(),
               this.db.collection("artists").where("ownerId", "==", uid).get(),
@@ -255,21 +246,43 @@
             refs.push(...libraryTracks.docs.map(d => d.ref), ...playlists.docs.map(d => d.ref));
             refs.push(this.db.collection("approvedPublishers").doc(uid));
             refs.push(this.db.collection("userProfiles").doc(uid));
+            if (DRIVE_UPLOAD_WEBHOOK_URL && (myTracks.docs.length || myArtists.docs.length || myAlbums.docs.length)) {
+              try {
+                const idToken = await user.getIdToken();
+                await Utils.fetchJson(DRIVE_UPLOAD_WEBHOOK_URL, {
+                  method: "POST",
+                  headers: { "Content-Type": "text/plain;charset=utf-8" },
+                  body: JSON.stringify({ action: "deleteUserDriveFolder", ownerUid: uid, idToken, origin: window.location.origin })
+                });
+              } catch (err) {
+                throw new Error(`Driveのデータを削除できませんでした。アカウントは削除していません。${err.message}`);
+              }
+            }
             for (let i = 0; i < refs.length; i += 400) {
               const batch = this.db.batch();
               refs.slice(i, i + 400).forEach(ref => batch.delete(ref));
               await batch.commit();
             }
             await user.delete();
-            Store.clearPersonal();
+            Store.clearPersonal(uid);
             Store.state.artists = Store.state.artists.filter(a => a.ownerId !== uid);
             Store.state.tracks = Store.state.tracks.filter(t => t.ownerId !== uid);
+            Store.state.albums = Store.state.albums.filter(a => a.ownerId !== uid);
             Store.save();
-            await this.auth.signOut();
+            if (this.auth.currentUser?.uid === uid) {
+              try { await this.auth.signOut(); }
+              catch (err) { console.warn("sign out after account deletion failed", err); Utils.toast("アカウントは削除しましたが、ログアウトできませんでした。再読み込みしてください。", { type: "error" }); }
+            }
             alert("アカウントおよび関連データを削除しました。");
           } catch (err) {
             console.error("account delete failed", err);
-            alert(`アカウント削除に失敗しました: ${err.message}`);
+            const messages = {
+              "auth/requires-recent-login": "再認証が必要です。ログインし直してから、もう一度お試しください。",
+              "auth/popup-blocked": "再認証画面を開けませんでした。ポップアップを許可して再度お試しください。",
+              "auth/popup-closed-by-user": "再認証がキャンセルされました。アカウントは削除していません。",
+              "permission-denied": "サーバーの削除権限がありません。管理者にFirestoreルールの反映状況を確認してもらってください。"
+            };
+            alert(`アカウント削除に失敗しました: ${messages[err.code] || err.message}`);
           }
         });
       });

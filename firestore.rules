@@ -183,8 +183,7 @@ service cloud.firestore {
       allow update: if admin() && resource.data.status == 'pending'
         && request.resource.data.status in ['approved', 'rejected']
         && changed().hasOnly(['status', 'approvedArtistId', 'reviewedAt']);
-      allow delete: if admin() || (signedIn() && resource.data.requesterUid == request.auth.uid
-        && resource.data.status == 'pending');
+      allow delete: if admin() || (signedIn() && resource.data.requesterUid == request.auth.uid);
     }
 
     match /tracks/{trackId} {

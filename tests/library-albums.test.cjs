@@ -213,6 +213,19 @@ test("single release defaults on for old album-linked tracks and explicit false 
   assert.deepEqual(a.Store.visibleTracks().map(item => item.id), ["one"]);
 });
 
+test("account cleanup uses the explicit UID even if auth already cleared the current user", () => {
+  const a = setup();
+  const calls = [];
+  a.context.Preferences = { clearProfile: uid => calls.push(uid) };
+  a.context.localStorage.setItem(a.Store.personalKey(a.Store.LIB_KEY, "owner"), "old");
+  a.context.localStorage.setItem(a.Store.LEGACY_OWNER_KEY, "owner");
+  a.Store.state.currentUser = null;
+  a.Store.clearPersonal("owner");
+  assert.equal(a.context.localStorage.getItem(a.Store.personalKey(a.Store.LIB_KEY, "owner")), null);
+  assert.equal(a.context.localStorage.getItem(a.Store.LEGACY_OWNER_KEY), null);
+  assert.deepEqual(calls, ["owner"]);
+});
+
 test("track editor exposes single release as a checked-by-default option", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   assert.match(html, /<input type="checkbox" id="tSingleRelease" checked>/);

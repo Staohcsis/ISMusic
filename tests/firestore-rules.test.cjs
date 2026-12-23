@@ -227,6 +227,15 @@ test("artist requests are private and only admins can approve them", async () =>
   assert.equal((await request("PATCH", "artistRequests/request-owner", { status: "approved" }, "admin", ["status"])).status, 200);
 });
 
+test("account owners can delete their own approved and rejected artist requests", async () => {
+  for (const status of ["approved", "rejected"]) {
+    const path = `artistRequests/delete-${status}`;
+    await seed(path, { requesterUid: "publisher", requesterEmail: "publisher@example.test", name: "Artist", status });
+    assert.equal((await request("DELETE", path, null, "stranger")).status, 403);
+    assert.equal((await request("DELETE", path, null, "publisher")).status, 200);
+  }
+});
+
 async function main() {
   const keepAlive = setInterval(() => {}, 1000);
   try {
