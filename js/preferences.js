@@ -202,6 +202,10 @@ const Preferences = {
   bindAccount() {
     document.querySelectorAll("[data-theme-choice]").forEach(btn => btn.addEventListener("click", () => this.setTheme(btn.dataset.themeChoice)));
     document.querySelectorAll("[data-repeat-choice]").forEach(btn => btn.addEventListener("click", () => this.setRepeat(btn.dataset.repeatChoice)));
+    document.getElementById("btnAccountArtist")?.addEventListener("click", async () => {
+      try { await window.EditAndStampPlugin?.openMyArtistOrRequest(); }
+      catch (err) { Utils.toast(`アーティスト申請を開けません: ${err.message}`, { type: "error" }); }
+    });
     document.getElementById("btnRepeat")?.addEventListener("click", () => this.cycleRepeat());
     document.getElementById("nowRepeat")?.addEventListener("click", () => this.cycleRepeat());
     document.getElementById("accountPhotoFile")?.addEventListener("change", e => {

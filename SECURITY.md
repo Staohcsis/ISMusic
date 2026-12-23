@@ -43,5 +43,6 @@
 - ライブラリ同期・アルバムの回帰テスト: `node tests/library-albums.test.cjs`
 - ホームおすすめ・検索の回帰テスト: `node tests/discovery.test.cjs`
 - アカウント削除の回帰テスト: `node tests/account-deletion.test.cjs`
+- アカウントのアーティスト申請と歌詞表示の回帰テスト: `node tests/account-lyrics.test.cjs`
 - GAS 権限チェックの回帰テスト: `node tests/gas-permissions.test.cjs`（ネットワーク不要のモックテスト。実環境の認証・Drive操作は別途確認してください）
 - Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。

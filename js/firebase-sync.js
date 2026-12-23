@@ -208,11 +208,58 @@
       return { ...snap.docs[0].data(), id: snap.docs[0].id };
     },
 
+    async syncAccountArtistStatus() {
+      const status = document.getElementById("accountArtistStatus");
+      const button = document.getElementById("btnAccountArtist");
+      if (!status || !button) return;
+      const user = this.auth?.currentUser;
+      const artist = AuthzPlugin.getMyPrimaryArtist();
+      if (!user) {
+        status.textContent = "ログインするとアーティスト申請ができます。";
+        button.textContent = "アーティスト申請する";
+        button.disabled = true;
+        return;
+      }
+      button.disabled = false;
+      if (artist) {
+        status.textContent = "登録済みです。";
+        button.textContent = "アーティストを編集する";
+        return;
+      }
+      if (AuthzPlugin.isAdmin()) {
+        status.textContent = "アーティスト登録はまだありません。管理者は直接登録できます。";
+        button.textContent = "アーティストを登録する";
+        return;
+      }
+      status.textContent = "申請状況を確認中...";
+      button.textContent = "アーティスト申請する";
+      try {
+        const pending = await this.getMyPendingRequest();
+        if (this.auth?.currentUser?.uid !== user.uid) return;
+        if (AuthzPlugin.getMyPrimaryArtist()) {
+          status.textContent = "登録済みです。";
+          button.textContent = "アーティストを編集する";
+        } else if (pending) {
+          status.textContent = "申請済みです。管理者の承認をお待ちください。";
+          button.textContent = "申請状況を見る";
+        } else {
+          status.textContent = "アーティスト登録はまだありません。";
+          button.textContent = AuthzPlugin.isAdmin() ? "アーティストを登録する" : "アーティスト申請する";
+        }
+      } catch (err) {
+        if (this.auth?.currentUser?.uid !== user.uid) return;
+        console.warn("artist request status failed", err);
+        status.textContent = "申請状況を取得できませんでした。もう一度お試しください。";
+        Utils.toast(`申請状況を取得できません: ${err.message}`, { type: "error" });
+      }
+    },
+
     async cancelMyRequest(reqId) {
       if (!Utils.confirmDanger("申請を取り消しますか？", "承認前の申請のみ取り消せます。")) return;
       try {
         await this.db.collection("artistRequests").doc(reqId).delete();
         Utils.toast("申請を取り消しました");
+        this.syncAccountArtistStatus();
         window.EditAndStampPlugin?.openMyArtistOrRequest();
       } catch (err) {
         alert(`取り消しに失敗しました: ${err.message}`);
@@ -446,6 +493,7 @@
             await this.db.collection("artists").doc(artistId).set(doc);
             Store.state.artists.push(doc);
             AuthzPlugin.applyRoleUI();
+            this.syncAccountArtistStatus();
             Store.save();
             form.reset();
             Utils.finishTask("artist-submit", "アーティストを登録しました");
@@ -465,6 +513,7 @@
           });
           form.reset();
           Utils.finishTask("artist-submit", "申請を送信しました");
+          this.syncAccountArtistStatus();
           window.EditAndStampPlugin?.openMyArtistOrRequest();
         } catch (err) {
           Utils.finishTask("artist-submit", `送信に失敗しました: ${err.message || err}`, true);

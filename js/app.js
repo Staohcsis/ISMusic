@@ -682,7 +682,10 @@ const App = {
     if (view === "approvals" && !window.AuthzPlugin?.isAdmin()) view = "home";
     if (view === "uploadTrack" && !window.EditAndStampPlugin?.editingTrackId) this.renderArtistSelect();
     if (view === "nowPlaying" && this.currentTrackId) this.syncPlayerCover(Store.state.tracks.find(t => t.id === this.currentTrackId));
-    if (view === "account") window.Preferences?.syncControls();
+    if (view === "account") {
+      window.Preferences?.syncControls();
+      window.FirebaseSyncPlugin?.syncAccountArtistStatus();
+    }
     const currentVisible = document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)");
     if (view === "nowPlaying" && currentVisible?.id !== "view-nowPlaying" && !this.openingLyrics) this.setLyricsVisible(this.defaultLyricsVisible());
     if (currentVisible && view === "nowPlaying" && !document.body.classList.contains("player-expanded")) {
@@ -1033,10 +1036,10 @@ const App = {
 
   renderLyrics() {
     const box = document.getElementById("lyricsContainer");
-    const lines = Store.state.parsedLyrics;
+    const lines = Store.state.parsedLyrics.filter(line => line.text?.trim());
     if (!lines.length) { box.innerHTML = `<div class="empty">歌詞は登録されていません。</div>`; return; }
     box.innerHTML = lines.map((l, i) => `
-      <div class="lyric-line" data-idx="${i}" data-action="lyric" data-index="${i}" role="button" tabindex="0">
+      <div class="lyric-line" data-idx="${i}" data-action="lyric" data-index="${Store.state.parsedLyrics.indexOf(l)}" role="button" tabindex="0">
         ${Utils.esc(l.text)}
       </div>
     `).join("");
@@ -1073,8 +1076,8 @@ const App = {
     }
     if (nextIdx !== this.activeLyricIndex) {
       this.activeLyricIndex = nextIdx;
-      document.querySelectorAll("#lyricsContainer .lyric-line").forEach((el, i) => {
-        const active = i === nextIdx;
+      document.querySelectorAll("#lyricsContainer .lyric-line").forEach(el => {
+        const active = Number(el.dataset.index) === nextIdx;
         el.classList.toggle("active", active);
         if (active) this.scrollLyricIntoFocus(el);
       });

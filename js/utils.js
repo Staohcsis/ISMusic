@@ -75,7 +75,7 @@ const Utils = {
     return a;
   },
   parseLyrics(raw = "") {
-    return raw.split("\n").map(l => l.trim()).filter(Boolean).map(line => this.parseLyricLine(line));
+    return String(raw || "").split("\n").map(line => this.parseLyricLine(line)).filter(line => line.text.trim());
   },
   async fetchJson(url, options = {}) {
     if (!this.secureServiceUrl(url)) throw new Error("サービスURLはHTTPSで指定してください。");
