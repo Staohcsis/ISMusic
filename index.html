@@ -122,7 +122,7 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">ライブラリ</h1>
-            <p class="page-sub">登録した楽曲やプレイリスト、ダウンロード済み音源を管理</p>
+            <p class="page-sub">登録した楽曲やプレイリストを同じアカウントの端末間で同期し、ダウンロード済み音源を管理できます。</p>
           </div>
           <button type="button" class="btn btn-sm btn-ghost" id="btnClearAllCache">ダウンロード全削除</button>
         </div>
@@ -193,8 +193,33 @@
 
       <section id="view-trackDetail" class="hidden">
         <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseTrackDetail">← 戻る</button><span class="eyebrow">TRACK DETAILS</span></div>
-        <div class="track-detail"><div class="detail-cover" id="detailCover">No Cover</div><div class="detail-info"><h1 id="detailTitle">楽曲詳細</h1><p id="detailArtist">—</p><div id="detailBadges"></div><p id="detailDesc"></p><div class="detail-actions"><button type="button" class="btn" id="detailPlay"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailLibrary" aria-label="ライブラリに追加"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailDownload" aria-label="ダウンロード"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg></button></div></div></div>
+        <div class="track-detail"><div class="detail-cover" id="detailCover">No Cover</div><div class="detail-info"><h1 id="detailTitle">楽曲詳細</h1><p><button type="button" class="text-action" id="detailArtist">—</button></p><div id="detailBadges"></div><p id="detailDesc"></p><div class="detail-actions"><button type="button" class="btn" id="detailPlay"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailLibrary" aria-label="ライブラリに追加"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailDownload" aria-label="ダウンロード"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg></button></div></div></div>
         <div class="album-track-list" id="detailTracks" aria-label="収録曲"></div>
+      </section>
+
+      <section id="view-artistDetail" class="hidden">
+        <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseArtistDetail">← 戻る</button><span class="eyebrow">ARTIST</span></div>
+        <div class="track-detail"><div class="detail-cover artist-detail-cover" id="artistDetailCover">No Photo</div><div class="detail-info"><h1 id="artistDetailName">アーティスト</h1><p id="artistDetailBio"></p><div class="detail-actions"><button type="button" class="btn hidden" id="btnArtistCreateAlbum">＋ アルバムを作成</button><button type="button" class="btn btn-ghost hidden" id="btnArtistEdit">アーティスト編集</button></div></div></div>
+        <div class="section-title section-heading"><div><span class="section-kicker">ALBUMS</span>アルバム</div></div><div class="grid-cards" id="artistDetailAlbums"></div>
+        <div class="section-title section-heading"><div><span class="section-kicker">TRACKS</span>楽曲</div></div><div class="grid-cards" id="artistDetailTracks"></div>
+      </section>
+
+      <section id="view-albumDetail" class="hidden">
+        <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseAlbumDetail">← 戻る</button><span class="eyebrow">ALBUM</span></div>
+        <div class="track-detail"><div class="detail-cover" id="albumDetailCover">No Cover</div><div class="detail-info"><h1 id="albumDetailName">アルバム</h1><p><button type="button" class="text-action" id="albumDetailArtist">—</button></p><p id="albumDetailDescription"></p><div class="detail-actions"><button type="button" class="btn hidden" id="btnAlbumEdit">アルバムを編集</button><button type="button" class="btn btn-danger hidden" id="btnAlbumDelete">削除</button></div></div></div>
+        <div class="section-title section-heading"><div><span class="section-kicker">TRACKS</span>収録曲</div></div><div class="album-track-list" id="albumDetailTracks"></div>
+      </section>
+
+      <section id="view-editAlbum" class="hidden">
+        <div class="page-header"><div><h1 class="page-title" id="albumFormTitle">アルバムを作成</h1><p class="page-sub">アーティストの楽曲をまとめて公開できます。収録曲はあとから編集できます。</p></div></div>
+        <form class="form-card" id="albumForm">
+          <div class="field"><label for="albumArtistId">アーティスト *</label><select id="albumArtistId" required></select></div>
+          <div class="field"><label for="albumName">アルバム名 *</label><input type="text" id="albumName" required maxlength="100" placeholder="アルバム名"></div>
+          <div class="field"><label for="albumDescription">アルバム説明</label><textarea id="albumDescription" maxlength="2000" placeholder="アルバムの紹介"></textarea></div>
+          <div class="field"><label for="albumCoverFile">ジャケット画像</label><input type="file" id="albumCoverFile" accept="image/png,image/jpeg,image/webp,image/gif"><span class="hint" id="albumCoverStatus">画像は未選択です。</span><img id="albumCoverPreview" class="upload-preview hidden" alt="アルバムジャケットのプレビュー"></div>
+          <div class="field"><span>収録曲</span><p class="hint">チェックした曲をアルバムに追加します。順番は1〜999で指定できます。</p><div id="albumTrackChoices" class="album-track-choices"></div></div>
+          <div style="display:flex;gap:10px;justify-content:flex-end;"><button type="button" class="btn btn-ghost" id="btnCancelAlbum">キャンセル</button><button type="submit" class="btn" id="albumSubmit">保存</button></div>
+        </form>
       </section>
 
       <section id="view-account" class="hidden">
@@ -249,8 +274,9 @@
 
           <div class="form-row">
             <div class="field">
-              <label for="tAlbum">アルバム名（空欄なら Single）</label>
-              <input type="text" id="tAlbum" placeholder="Single" />
+              <label for="tAlbum">アルバム（空欄なら Single）</label>
+              <input type="text" id="tAlbum" list="trackAlbumOptions" placeholder="Single" />
+              <datalist id="trackAlbumOptions"></datalist>
             </div>
             <div class="field">
               <label for="tGenre">ジャンル</label>

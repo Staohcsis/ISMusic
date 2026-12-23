@@ -55,7 +55,7 @@ service cloud.firestore {
     }
 
     function trackContent() {
-      return ['id', 'ownerId', 'artistId', 'title', 'album', 'genre', 'bpm',
+      return ['id', 'ownerId', 'artistId', 'title', 'album', 'albumId', 'genre', 'bpm',
         'driveFolder', 'driveFileId', 'coverFileId', 'lyricsFileId', 'trackFolderId',
         'description', 'coverUrl', 'audioUrl', 'lyrics', 'playCount', 'createdAt',
         'updatedAt', 'ownerEmail', 'audioFileName', 'coverFileName', 'trackNumber', 'duration'];
@@ -66,6 +66,14 @@ service cloud.firestore {
           || (request.resource.data.trackNumber is int && request.resource.data.trackNumber > 0 && request.resource.data.trackNumber <= 999))
         && (request.resource.data.get('duration', null) == null
           || (request.resource.data.duration is number && request.resource.data.duration >= 0));
+    }
+
+    function albumMatches() {
+      return request.resource.data.get('albumId', null) == null
+        || (request.resource.data.albumId is string
+          && existsAfter(/databases/$(database)/documents/albums/$(request.resource.data.albumId))
+          && getAfter(/databases/$(database)/documents/albums/$(request.resource.data.albumId)).data.artistId == request.resource.data.artistId
+          && getAfter(/databases/$(database)/documents/albums/$(request.resource.data.albumId)).data.ownerId == request.auth.uid);
     }
 
     match /admins/{uid} {
@@ -91,6 +99,22 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 
+    match /userLibraries/{uid}/tracks/{trackId} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['addedAt'])
+        && request.resource.data.addedAt is int && request.resource.data.addedAt >= 0;
+    }
+
+    match /userLibraries/{uid}/playlists/{playlistId} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'trackIds', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+        && request.resource.data.trackIds is list && request.resource.data.trackIds.size() <= 1000
+        && request.resource.data.updatedAt is int && request.resource.data.updatedAt >= 0;
+    }
+
     match /artists/{artistId} {
       allow read: if signedIn();
       allow create: if admin() && request.resource.data.id == artistId
@@ -100,6 +124,30 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid
         && changed().hasOnly(['name', 'bio', 'photoUrl', 'photoFileName', 'updatedAt']);
       allow delete: if admin() || (signedIn() && resource.data.ownerId == request.auth.uid);
+    }
+
+    match /albums/{albumId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.id == albumId
+        && request.resource.data.ownerId == request.auth.uid
+        && artistOwner(request.resource.data.artistId)
+        && request.resource.data.keys().hasOnly(['id', 'ownerId', 'artistId', 'name', 'description', 'coverUrl', 'coverFileName', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+        && request.resource.data.createdAt is int && request.resource.data.updatedAt is int
+        && request.resource.data.get('description', '') is string && request.resource.data.get('description', '').size() <= 2000
+        && request.resource.data.get('coverUrl', '') is string && request.resource.data.get('coverUrl', '').size() < 700000
+        && (request.resource.data.get('coverUrl', '') == '' || request.resource.data.coverUrl.matches('data:image/(png|jpeg|webp|gif);base64,.*'));
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid
+        && request.resource.data.id == resource.data.id && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.artistId == resource.data.artistId
+        && artistOwner(resource.data.artistId)
+        && changed().hasOnly(['name', 'description', 'coverUrl', 'coverFileName', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+        && request.resource.data.updatedAt is int
+        && request.resource.data.get('description', '') is string && request.resource.data.get('description', '').size() <= 2000
+        && request.resource.data.get('coverUrl', '') is string && request.resource.data.get('coverUrl', '').size() < 700000
+        && (request.resource.data.get('coverUrl', '') == '' || request.resource.data.coverUrl.matches('data:image/(png|jpeg|webp|gif);base64,.*'));
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
     }
 
     match /playStats/{uid} {
@@ -145,6 +193,7 @@ service cloud.firestore {
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.keys().hasOnly(trackContent())
         && trackMetadata()
+        && albumMatches()
         && request.resource.data.playCount == 0
         && (admin() || artistOwner(request.resource.data.artistId));
       allow update: if signedIn() && request.resource.data.id == resource.data.id
@@ -157,7 +206,8 @@ service cloud.firestore {
             && personalIncrement(request.auth.uid, trackId)
             && totalIncrement(request.auth.uid) && lastTrack(request.auth.uid, trackId))
           || ((resource.data.ownerId == request.auth.uid && (admin() || artistOwner(resource.data.artistId)))
-            && trackMetadata() && !changed().hasAny(['playCount']))
+            && trackMetadata() && !changed().hasAny(['playCount'])
+            && (!changed().hasAny(['albumId']) || albumMatches()))
         );
       allow delete: if admin() || (signedIn() && resource.data.ownerId == request.auth.uid);
     }

@@ -47,7 +47,7 @@ const TrackMenu = {
 };
 
 const SearchPlugin = {
-  filters: { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "" },
+  filters: { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "" },
   init() {
     const sync = () => {
       this.filters.q = (document.getElementById("fQuery")?.value || "").trim().toLowerCase();
@@ -57,6 +57,7 @@ const SearchPlugin = {
       this.filters.sort = document.getElementById("fSort")?.value || "newest";
       this.filters.artistId = "";
       this.filters.album = "";
+      this.filters.albumId = "";
       this.applyFilters();
     };
     ["fQuery", "fGenre", "fBpmMin", "fBpmMax", "fSort"].forEach(id => {
@@ -64,7 +65,7 @@ const SearchPlugin = {
       document.getElementById(id)?.addEventListener("change", sync);
     });
     document.getElementById("fClear")?.addEventListener("click", () => {
-      this.filters = { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "" };
+      this.filters = { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "" };
       ["fQuery", "fBpmMin", "fBpmMax"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
       if (document.getElementById("fGenre")) document.getElementById("fGenre").value = "";
       if (document.getElementById("fSort")) document.getElementById("fSort").value = "newest";
@@ -72,7 +73,7 @@ const SearchPlugin = {
     });
   },
   setFilter(values) {
-    this.filters = { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", ...values };
+    this.filters = { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "", ...values };
     for (const [id, value] of Object.entries({ fQuery: this.filters.q, fGenre: this.filters.genre, fBpmMin: "", fBpmMax: "", fSort: "newest" })) {
       const el = document.getElementById(id); if (el) el.value = value;
     }
@@ -80,7 +81,7 @@ const SearchPlugin = {
   },
   filterByArtist(artistId) { this.setFilter({ artistId }); },
   filterByGenre(genre) { this.setFilter({ genre }); },
-  filterByAlbum(album) { this.setFilter({ album }); },
+  filterByAlbum(album, artistId = "", albumId = "") { this.setFilter({ album, artistId, albumId }); },
   filterByQuery(q) { this.setFilter({ q: q.toLowerCase() }); },
   applyFilters() {
     const grid = document.getElementById("searchGrid");
@@ -97,6 +98,7 @@ const SearchPlugin = {
     const items = Store.state.tracks.map((track, origIndex) => ({ track, origIndex })).filter(({ track }) => {
       if (this.filters.artistId && track.artistId !== this.filters.artistId) return false;
       if (this.filters.genre && track.genre !== this.filters.genre) return false;
+      if (this.filters.albumId && track.albumId !== this.filters.albumId) return false;
       if (this.filters.album && (track.album || "Single") !== this.filters.album) return false;
       const bpm = Number(track.bpm);
       if (minB > -Infinity && (!bpm || bpm < minB)) return false;
@@ -129,14 +131,36 @@ const PlaylistPlugin = {
       const key = Store.personalKey(this.PLAYLIST_KEY);
       const legacy = uid && Store.claimLegacy(uid);
       const raw = key ? localStorage.getItem(key) || (legacy && localStorage.getItem(this.PLAYLIST_KEY)) : null;
-      this.playlists = raw ? JSON.parse(raw) : [{ id: "pl_default", name: "お気に入り", trackIds: [] }];
+      this.playlists = raw ? this.validPlaylists(JSON.parse(raw)) : [{ id: "pl_default", name: "お気に入り", trackIds: [] }];
     } catch (err) { console.warn("playlist load failed", err); this.reset(); }
   },
+  validPlaylists(items) {
+    if (!Array.isArray(items)) return [];
+    return items.filter(item => item?.id && typeof item.name === "string").map(item => ({ id: item.id, name: item.name, trackIds: Array.isArray(item.trackIds) ? [...new Set(item.trackIds.filter(id => typeof id === "string"))] : [] }));
+  },
+  applyCloudPlaylists(items) {
+    this.playlists = this.validPlaylists(items);
+    if (!this.playlists.length) {
+      const raw = localStorage.getItem(Store.personalKey(this.PLAYLIST_KEY));
+      const previous = raw ? this.validPlaylists(JSON.parse(raw)) : null;
+      if (!previous || previous.some(item => item.id === "pl_default" && !item.trackIds.length)) this.reset();
+    }
+    this.save(false);
+  },
   reset() { this.playlists = [{ id: "pl_default", name: "お気に入り", trackIds: [] }]; },
-  save() {
+  save(sync = true) {
     const key = Store.personalKey(this.PLAYLIST_KEY);
     if (!key) return;
-    try { localStorage.setItem(key, JSON.stringify(this.playlists)); } catch (err) { console.warn("playlist save failed", err); }
+    try {
+      if (sync) {
+        const previous = this.validPlaylists(JSON.parse(localStorage.getItem(key) || "[]"));
+        previous.filter(item => !this.playlists.some(current => current.id === item.id)).forEach(item => Store.queueLibraryChange("playlists", item.id, null));
+        this.playlists.filter(item => JSON.stringify(item) !== JSON.stringify(previous.find(old => old.id === item.id))).forEach(item => {
+          Store.queueLibraryChange("playlists", item.id, { name: item.name, trackIds: item.trackIds, updatedAt: Date.now() });
+        });
+      }
+      localStorage.setItem(key, JSON.stringify(this.playlists));
+    } catch (err) { console.warn("playlist save failed", err); }
   },
   renderInto(box) {
     box.innerHTML = `
@@ -197,3 +221,168 @@ const PlaylistPlugin = {
 };
 window.PlaylistPlugin = PlaylistPlugin;
 App.hooks.onInit.push(() => PlaylistPlugin.init());
+
+const AlbumPlugin = {
+  editingId: null,
+  artistId: "",
+  selected: new Set(),
+  coverUrl: "",
+  coverFileName: "",
+  busy: false,
+
+  init() {
+    document.getElementById("albumArtistId")?.addEventListener("change", e => {
+      this.artistId = e.target.value;
+      this.selected.clear();
+      this.renderTracks();
+    });
+    document.getElementById("albumTrackChoices")?.addEventListener("change", e => {
+      const id = e.target.dataset.albumTrack;
+      if (!id) return;
+      if (e.target.checked) this.selected.add(id); else this.selected.delete(id);
+    });
+    document.getElementById("albumCoverFile")?.addEventListener("change", e => {
+      const file = e.target.files[0];
+      const preview = document.getElementById("albumCoverPreview");
+      if (!file || !preview) return;
+      const reader = new FileReader();
+      reader.onload = () => { preview.src = reader.result; preview.classList.remove("hidden"); };
+      reader.readAsDataURL(file);
+    });
+    document.getElementById("albumForm")?.addEventListener("submit", e => { e.preventDefault(); this.save(); });
+  },
+
+  openCreate(artistId = "", name = "") {
+    const artist = Store.state.artists.find(item => item.id === artistId && AuthzPlugin.canEditArtist(item)) || Store.state.artists.find(item => AuthzPlugin.canEditArtist(item));
+    if (!artist) return Utils.toast("アルバムを作成できるのはアーティスト本人です。", { type: "error" });
+    this.editingId = null;
+    this.artistId = artist.id;
+    this.selected = new Set(name ? Store.state.tracks.filter(track => track.artistId === artist.id && !track.albumId && track.album === name).map(track => track.id) : []);
+    this.coverUrl = ""; this.coverFileName = "";
+    this.renderForm(name);
+    App.navigate("editAlbum");
+  },
+
+  openEdit(album) {
+    if (!album?.id || !AuthzPlugin.canEditArtist(Store.getArtist(album.artistId))) return;
+    this.editingId = album.id;
+    this.artistId = album.artistId;
+    this.selected = new Set(Store.albumTrackList(album).map(track => track.id));
+    this.coverUrl = album.coverUrl || ""; this.coverFileName = album.coverFileName || "";
+    this.renderForm(album.name, album);
+    App.navigate("editAlbum");
+  },
+
+  renderForm(name = "", album = null) {
+    const form = document.getElementById("albumForm");
+    if (!form) return;
+    form.reset();
+    document.getElementById("albumFormTitle").textContent = this.editingId ? "アルバムを編集" : "アルバムを作成";
+    document.getElementById("albumName").value = name;
+    document.getElementById("albumDescription").value = album?.description || "";
+    const artist = document.getElementById("albumArtistId");
+    artist.innerHTML = Store.state.artists.filter(item => AuthzPlugin.canEditArtist(item)).map(item => `<option value="${Utils.esc(item.id)}">${Utils.esc(item.name)}</option>`).join("");
+    artist.value = this.artistId;
+    artist.disabled = Boolean(this.editingId);
+    const preview = document.getElementById("albumCoverPreview");
+    if (this.coverUrl) preview.src = this.coverUrl; else preview.removeAttribute("src");
+    preview.classList.toggle("hidden", !this.coverUrl);
+    document.getElementById("albumCoverStatus").textContent = this.coverFileName ? `保存済み: ${this.coverFileName}` : "画像は未選択です。";
+    this.renderTracks();
+  },
+
+  renderTracks() {
+    const box = document.getElementById("albumTrackChoices");
+    if (!box) return;
+    const tracks = Store.state.tracks.filter(track => track.artistId === this.artistId && track.ownerId === Store.state.currentUser?.uid);
+    box.innerHTML = tracks.length ? tracks.map(track => {
+      const album = Store.state.albums.find(item => item.id === track.albumId);
+      return `<label class="album-choice"><input type="checkbox" data-album-track="${Utils.esc(track.id)}" ${this.selected.has(track.id) ? "checked" : ""}><span><strong>${Utils.esc(track.title)}</strong><small>${Utils.esc(album?.name || track.album || "Single")}</small></span><input type="number" min="1" max="999" placeholder="順番" aria-label="${Utils.esc(track.title)}のトラック番号" data-album-number="${Utils.esc(track.id)}" value="${track.trackNumber || ""}"></label>`;
+    }).join("") : `<p class="hint">このアーティストの楽曲はまだありません。投稿した楽曲をあとから追加できます。</p>`;
+  },
+
+  async save() {
+    if (this.busy) return;
+    const name = document.getElementById("albumName").value.trim();
+    const artist = Store.state.artists.find(item => item.id === this.artistId && AuthzPlugin.canEditArtist(item));
+    if (!artist) return Utils.toast("アルバムを作成できるアーティストを選択してください。", { type: "error" });
+    if (!name) return Utils.toast("アルバム名を入力してください。", { type: "error" });
+    if (name.length > 100) return Utils.toast("アルバム名は100文字以内で入力してください。", { type: "error" });
+    if (name === "Single") return Utils.toast("「Single」は単独の曲に使われる名前です。別のアルバム名を入力してください。", { type: "error" });
+    if (Store.state.albums.some(item => item.id !== this.editingId && item.artistId === artist.id && item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return Utils.toast("同じ名前のアルバムがすでにあります。", { type: "error" });
+    const db = window.FirebaseSyncPlugin?.db;
+    if (!db) return Utils.toast("アルバムの保存にはログインが必要です。", { type: "error" });
+    const numbers = new Map();
+    for (const input of document.querySelectorAll("[data-album-number]")) {
+      const id = input.dataset.albumNumber;
+      if (!this.selected.has(id)) continue;
+      const value = input.value.trim();
+      const number = value ? Number(value) : null;
+      if (number !== null && (!Number.isInteger(number) || number < 1 || number > 999)) return Utils.toast("トラック番号は1〜999の整数で入力してください。", { type: "error" });
+      numbers.set(id, number);
+    }
+    const file = document.getElementById("albumCoverFile").files[0];
+    this.busy = true;
+    const button = document.getElementById("albumSubmit");
+    button.disabled = true;
+    try {
+      const coverUrl = file ? await Utils.prepareImage(file) : this.coverUrl;
+      if (coverUrl.length >= ISMusicConfig.maxFirestoreCoverLen) throw new Error("ジャケット画像が大きすぎます。");
+      const album = { id: this.editingId || Utils.uid("album"), artistId: artist.id, ownerId: Store.state.currentUser.uid, name,
+        description: document.getElementById("albumDescription").value.trim(), coverUrl, coverFileName: file?.name || this.coverFileName, updatedAt: Date.now() };
+      if (!this.editingId) album.createdAt = album.updatedAt;
+      const batch = db.batch();
+      batch.set(db.collection("albums").doc(album.id), album, { merge: true });
+      const changed = new Map();
+      for (const track of Store.state.tracks.filter(item => item.artistId === artist.id && item.ownerId === album.ownerId)) {
+        const selected = this.selected.has(track.id);
+        const linked = this.editingId && (track.albumId === this.editingId || (!track.albumId && track.album === Store.state.albums.find(item => item.id === this.editingId)?.name));
+        if (!selected && !linked) continue;
+        if (selected) {
+          const data = {};
+          if (track.albumId !== album.id) data.albumId = album.id;
+          if (track.album !== name) data.album = name;
+          const number = numbers.has(track.id) ? numbers.get(track.id) : (track.trackNumber ?? null);
+          if (number !== (track.trackNumber ?? null)) data.trackNumber = number;
+          if (Object.keys(data).length) changed.set(track.id, data);
+        } else if (linked) changed.set(track.id, { albumId: null, album: "Single" });
+      }
+      changed.forEach((data, id) => batch.update(db.collection("tracks").doc(id), { ...data, updatedAt: album.updatedAt }));
+      await batch.commit();
+      Store.state.albums = [...Store.state.albums.filter(item => item.id !== album.id), album];
+      changed.forEach((data, id) => {
+        const track = Store.state.tracks.find(item => item.id === id);
+        if (track) Object.assign(track, data);
+      });
+      Store.save();
+      App.renderAll();
+      App.openAlbum(album.id, album.artistId, album.name);
+      Utils.toast(this.editingId ? "アルバムを更新しました" : "アルバムを作成しました");
+    } catch (err) {
+      console.error("album save failed", err);
+      Utils.toast(`アルバムを保存できません: ${err.message}`, { type: "error" });
+    } finally { this.busy = false; button.disabled = false; }
+  },
+
+  async delete(album) {
+    if (!album?.id || !AuthzPlugin.canEditArtist(Store.getArtist(album.artistId)) || this.busy) return;
+    if (!Utils.confirmDanger(`「${album.name}」を削除しますか？`, "収録曲は削除されず、単独の曲になります。")) return;
+    const db = window.FirebaseSyncPlugin?.db;
+    if (!db) return Utils.toast("アルバムの削除にはログインが必要です。", { type: "error" });
+    this.busy = true;
+    try {
+      const batch = db.batch();
+      const tracks = Store.albumTrackList(album).filter(track => track.ownerId === Store.state.currentUser?.uid);
+      tracks.forEach(track => batch.update(db.collection("tracks").doc(track.id), { albumId: null, album: "Single", updatedAt: Date.now() }));
+      batch.delete(db.collection("albums").doc(album.id));
+      await batch.commit();
+      tracks.forEach(track => { track.albumId = null; track.album = "Single"; });
+      Store.state.albums = Store.state.albums.filter(item => item.id !== album.id);
+      Store.save(); App.renderAll(); App.openArtist(album.artistId);
+      Utils.toast("アルバムを削除しました");
+    } catch (err) { console.error("album delete failed", err); Utils.toast(`アルバムを削除できません: ${err.message}`, { type: "error" }); }
+    finally { this.busy = false; }
+  }
+};
+window.AlbumPlugin = AlbumPlugin;
+App.hooks.onInit.push(() => AlbumPlugin.init());

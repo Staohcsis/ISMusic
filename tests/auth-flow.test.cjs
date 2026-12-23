@@ -62,6 +62,7 @@ function setup({ mobile = true, protocol = "https:", popup, redirectResult } = {
   plugin.subscribeApprovalRequests = () => {};
   plugin.subscribeCatalog = () => {};
   plugin.subscribePersonalPlays = () => {};
+  plugin.subscribePersonalLibrary = () => {};
   plugin.init();
   return { plugin, auth, Store, calls, get, config: vm.runInContext("ISMusicConfig", context) };
 }

@@ -79,6 +79,8 @@
     busyRequestIds: new Set(),
     catalogUnsubs: [],
     personalUnsubs: [],
+    libraryReady: {},
+    libraryFlushing: new Set(),
     authVersion: 0,
 
     init() {
@@ -150,6 +152,7 @@
       gate?.classList.add("hidden");
       this.unsubscribeCatalog();
       this.unsubscribePersonalPlays();
+      this.subscribePersonalLibrary(user.uid);
       try {
         Utils.startTask("catalog-sync", "楽曲・アーティスト情報を同期中...");
         const adminDoc = await this.db.collection("admins").doc(user.uid).get().catch(err => { console.warn("admin lookup failed", err); return null; });
@@ -238,14 +241,18 @@
               });
             }
 
-            const [myTracks, myArtists, myReqs] = await Promise.all([
+            const [myTracks, myArtists, myReqs, myAlbums] = await Promise.all([
               this.db.collection("tracks").where("ownerId", "==", uid).get(),
               this.db.collection("artists").where("ownerId", "==", uid).get(),
-              this.db.collection("artistRequests").where("requesterUid", "==", uid).get()
+              this.db.collection("artistRequests").where("requesterUid", "==", uid).get(),
+              this.db.collection("albums").where("ownerId", "==", uid).get()
             ]);
-            const refs = [...myTracks.docs, ...myArtists.docs, ...myReqs.docs].map(d => d.ref);
+            const refs = [...myTracks.docs, ...myArtists.docs, ...myReqs.docs, ...myAlbums.docs].map(d => d.ref);
             const myPlays = await this.db.collection("playStats").doc(uid).collection("tracks").get();
             refs.push(...myPlays.docs.map(d => d.ref), this.db.collection("playStats").doc(uid));
+            const library = this.db.collection("userLibraries").doc(uid);
+            const [libraryTracks, playlists] = await Promise.all([library.collection("tracks").get(), library.collection("playlists").get()]);
+            refs.push(...libraryTracks.docs.map(d => d.ref), ...playlists.docs.map(d => d.ref));
             refs.push(this.db.collection("approvedPublishers").doc(uid));
             refs.push(this.db.collection("userProfiles").doc(uid));
             for (let i = 0; i < refs.length; i += 400) {
@@ -476,9 +483,14 @@
     },
 
     async pullFromFirestore() {
-      const [artistsSnap, tracksSnap, approvedSnap] = await Promise.all([
+      const [artistsSnap, tracksSnap, albumsSnap, approvedSnap] = await Promise.all([
         this.db.collection("artists").get(),
         this.db.collection("tracks").get(),
+        this.db.collection("albums").get().catch(err => {
+          console.error("album sync failed", err);
+          Utils.toast(`アルバムを同期できません: ${err.message}`, { type: "error" });
+          return { docs: [] };
+        }),
         AuthzPlugin.isAdmin()
           ? this.db.collection("approvedPublishers").get().catch(() => ({ docs: [] }))
           : this.db.collection("approvedPublishers").doc(Store.state.currentUser.uid).get()
@@ -486,6 +498,7 @@
       ]);
       Store.state.artists = artistsSnap.docs.map(d => ({ ...d.data(), id: d.id }));
       Store.replaceTracks(tracksSnap.docs.map(d => ({ ...d.data(), id: d.id })));
+      Store.state.albums = albumsSnap.docs.map(d => ({ ...d.data(), id: d.id }));
       AuthzPlugin.approvedUids = new Set([
         ...approvedSnap.docs.map(d => d.id)
       ]);
@@ -503,6 +516,56 @@
     unsubscribePersonalPlays() {
       this.personalUnsubs.forEach(unsub => unsub());
       this.personalUnsubs = [];
+      this.libraryReady = {};
+    },
+
+    subscribePersonalLibrary(uid) {
+      const library = this.db.collection("userLibraries").doc(uid);
+      for (const kind of ["tracks", "playlists"]) {
+        const key = `${uid}:${kind}`;
+        const unsubscribe = library.collection(kind).onSnapshot(snap => {
+          if (Store.state.currentUser?.uid !== uid || snap.metadata?.fromCache) return;
+          const items = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+          if (!localStorage.getItem(`ismusic_v3_library_migrated_${key}`)) {
+            const existing = new Set(items.map(item => item.id));
+            const local = kind === "tracks" ? Store.state.myLibraryIds.map(id => ({ id, addedAt: Store.state.myLibraryAddedAt[id] || Date.now() })) : PlaylistPlugin.playlists.filter(item => item.id !== "pl_default" || item.trackIds.length);
+            for (const item of local) {
+              if (existing.has(item.id)) continue;
+              const { id, ...value } = item;
+              Store.queueLibraryChange(kind, id, value, uid);
+            }
+            localStorage.setItem(`ismusic_v3_library_migrated_${key}`, "1");
+          }
+          this.libraryReady[key] = true;
+          Store.applyLibrarySnapshot(kind, items, uid);
+          for (const id of Object.keys(Store.pendingLibrary(kind, uid))) Promise.resolve().then(() => this.flushLibraryChange(uid, kind, id));
+        }, err => {
+          console.error("library sync failed", err);
+          Utils.toast(`ライブラリを同期できません: ${err.message}`, { type: "error" });
+        });
+        this.personalUnsubs.push(unsubscribe);
+      }
+    },
+
+    async flushLibraryChange(uid, kind, id) {
+      const key = `${uid}:${kind}:${id}`;
+      if (!this.libraryReady[`${uid}:${kind}`] || this.libraryFlushing.has(key)) return;
+      const change = Store.pendingLibrary(kind, uid)[id];
+      if (!change) return;
+      this.libraryFlushing.add(key);
+      try {
+        const ref = this.db.collection("userLibraries").doc(uid).collection(kind).doc(id);
+        if (change.value === null) await ref.delete();
+        else await ref.set(change.value);
+        Store.clearLibraryChange(kind, id, change.token, uid);
+      } catch (err) {
+        console.error("library sync write failed", err);
+        if (Store.state.currentUser?.uid === uid) Utils.toast(`ライブラリを同期できません: ${err.message}`, { type: "error" });
+      } finally {
+        this.libraryFlushing.delete(key);
+        const latest = Store.pendingLibrary(kind, uid)[id];
+        if (latest && latest.token !== change.token) this.flushLibraryChange(uid, kind, id);
+      }
     },
 
     subscribePersonalPlays(uid) {
@@ -525,6 +588,10 @@
       this.catalogUnsubs.push(this.db.collection("artists").onSnapshot(snap => {
         Store.state.artists = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         AuthzPlugin.applyRoleUI();
+        App.renderAll();
+      }, onError));
+      this.catalogUnsubs.push(this.db.collection("albums").onSnapshot(snap => {
+        Store.state.albums = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         App.renderAll();
       }, onError));
       this.catalogUnsubs.push(this.db.collection("tracks").onSnapshot(snap => {

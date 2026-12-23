@@ -567,6 +567,9 @@ const EditAndStampPlugin = {
         const coverFile = document.getElementById("tCoverFile").files[0];
         const title = document.getElementById("tTitle").value.trim();
         if (!title) throw new Error("タイトルを入力してください。");
+        const albumName = document.getElementById("tAlbum").value.trim() || "Single";
+        const album = Store.state.albums.find(item => item.artistId === artistId && item.name === albumName);
+        const albumId = album?.id || (existingTrack?.album === albumName ? existingTrack.albumId : null) || null;
         const trackNumberText = document.getElementById("tTrackNumber").value.trim();
         const trackNumber = trackNumberText ? Number(trackNumberText) : null;
         if (trackNumber !== null && (!Number.isInteger(trackNumber) || trackNumber < 1 || trackNumber > 999)) throw new Error("トラック番号は1〜999の整数で入力してください。");
@@ -613,7 +616,8 @@ const EditAndStampPlugin = {
           Object.assign(trackObj, {
             artistId,
             title,
-            album: document.getElementById("tAlbum").value.trim() || "Single",
+            album: albumName,
+            albumId,
             genre: document.getElementById("tGenre").value.trim() || "Other",
             bpm: Number(document.getElementById("tBpm").value) || null,
             trackNumber,
@@ -636,7 +640,8 @@ const EditAndStampPlugin = {
             ownerId: Store.state.currentUser?.uid || "",
             artistId,
             title,
-            album: document.getElementById("tAlbum").value.trim() || "Single",
+            album: albumName,
+            ...(albumId ? { albumId } : {}),
             genre: document.getElementById("tGenre").value.trim() || "Other",
             bpm: Number(document.getElementById("tBpm").value) || null,
             trackNumber,
@@ -660,6 +665,7 @@ const EditAndStampPlugin = {
         const cloudItem = { ...trackObj, audioUrl: (trackObj.audioUrl && trackObj.audioUrl.startsWith("blob:")) ? "" : (trackObj.audioUrl || ""), updatedAt: Date.now() };
         if (typeof cloudItem.coverUrl === "string" && cloudItem.coverUrl.length > ISMusicConfig.maxFirestoreCoverLen) cloudItem.coverUrl = "";
         if (existingTrack) delete cloudItem.playCount;
+        if (existingTrack && albumId === (existingTrack.albumId ?? null)) delete cloudItem.albumId;
         if (existingTrack && trackNumber === (existingTrack.trackNumber ?? null)) delete cloudItem.trackNumber;
         if (existingTrack && !audioFile && duration === (existingTrack.duration ?? null)) delete cloudItem.duration;
         if (cloudItem.trackNumber === null && !(existingTrack && existingTrack.trackNumber != null)) delete cloudItem.trackNumber;

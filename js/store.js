@@ -2,11 +2,13 @@ const Store = {
   STORAGE_KEY: "ismusic_v3_data",
   LIB_KEY: "ismusic_v3_user_library",
   PLAY_KEY: "ismusic_v3_play_counts",
+  LIB_SYNC_KEY: "ismusic_v3_library_sync",
   LEGACY_OWNER_KEY: "ismusic_v3_legacy_owner",
   state: {
     currentUser: null,
     artists: [],
     tracks: [],
+    albums: [],
     myLibraryIds: [],
     myLibraryAddedAt: {},
     playCounts: {},
@@ -23,6 +25,7 @@ const Store = {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed.artists)) this.state.artists = parsed.artists;
         if (Array.isArray(parsed.tracks)) this.state.tracks = this.uniqueTracks(parsed.tracks);
+        if (Array.isArray(parsed.albums)) this.state.albums = parsed.albums;
       }
     } catch (e) { console.warn("load failed", e); }
   },
@@ -71,19 +74,71 @@ const Store = {
     try {
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify({
         artists: this.state.artists,
-        tracks: this.state.tracks
+        tracks: this.state.tracks,
+        albums: this.state.albums
       }));
     } catch (e) { console.warn("save failed", e); }
   },
-  saveLibrary() {
+  saveLibrary(sync = true) {
     try {
       const key = this.personalKey(this.LIB_KEY);
       if (!key) return;
+      if (sync) {
+        const previous = JSON.parse(localStorage.getItem(key) || "{}");
+        const oldIds = Array.isArray(previous.ids) ? previous.ids : [];
+        oldIds.filter(id => !this.state.myLibraryIds.includes(id)).forEach(id => this.queueLibraryChange("tracks", id, null));
+        this.state.myLibraryIds.filter(id => !oldIds.includes(id)).forEach(id => this.queueLibraryChange("tracks", id, { addedAt: this.state.myLibraryAddedAt[id] || Date.now() }));
+      }
       localStorage.setItem(key, JSON.stringify({
         ids: this.state.myLibraryIds,
         addedAt: this.state.myLibraryAddedAt
       }));
     } catch (e) { console.warn("library save failed", e); }
+  },
+  librarySyncKey(uid = this.state.currentUser?.uid) { return uid ? `${this.LIB_SYNC_KEY}_${uid}` : ""; },
+  pendingLibrary(kind, uid = this.state.currentUser?.uid) {
+    const key = this.librarySyncKey(uid);
+    if (!key) return {};
+    try { return JSON.parse(localStorage.getItem(key) || "{}")[kind] || {}; }
+    catch (err) { console.warn("library sync load failed", err); return {}; }
+  },
+  queueLibraryChange(kind, id, value, uid = this.state.currentUser?.uid) {
+    const key = this.librarySyncKey(uid);
+    if (!key || window.FirebaseSyncPlugin?.auth?.currentUser?.uid !== uid) return;
+    try {
+      const data = JSON.parse(localStorage.getItem(key) || "{}");
+      data[kind] = data[kind] || {};
+      data[kind][id] = { value, token: Utils.uid("sync") };
+      localStorage.setItem(key, JSON.stringify(data));
+      window.FirebaseSyncPlugin?.flushLibraryChange(uid, kind, id);
+    } catch (err) { console.warn("library sync save failed", err); Utils.toast("ライブラリの同期待機データを保存できません。", { type: "error" }); }
+  },
+  clearLibraryChange(kind, id, token, uid) {
+    const key = this.librarySyncKey(uid);
+    if (!key) return;
+    try {
+      const data = JSON.parse(localStorage.getItem(key) || "{}");
+      if (data[kind]?.[id]?.token !== token) return;
+      delete data[kind][id];
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch (err) { console.warn("library sync cleanup failed", err); }
+  },
+  applyLibrarySnapshot(kind, items, uid) {
+    if (this.state.currentUser?.uid !== uid) return;
+    const values = new Map(items.map(item => [item.id, item]));
+    for (const [id, change] of Object.entries(this.pendingLibrary(kind, uid))) {
+      if (change.value === null) values.delete(id);
+      else values.set(id, { ...change.value, id });
+    }
+    if (kind === "tracks") {
+      this.state.myLibraryAddedAt = {};
+      values.forEach((value, id) => { this.state.myLibraryAddedAt[id] = Number(value.addedAt) || Date.now(); });
+      this.state.myLibraryIds = [...values.keys()].sort((a, b) => this.state.myLibraryAddedAt[b] - this.state.myLibraryAddedAt[a]);
+      this.saveLibrary(false);
+    } else {
+      window.PlaylistPlugin?.applyCloudPlaylists([...values.values()]);
+    }
+    App.renderAll();
   },
   savePlays() {
     try {
@@ -99,8 +154,9 @@ const Store = {
   clearPersonal() {
     const uid = this.state.currentUser?.uid;
     if (!uid) return;
-    [this.LIB_KEY, this.PLAY_KEY, window.PlaylistPlugin?.PLAYLIST_KEY].filter(Boolean)
+    [this.LIB_KEY, this.PLAY_KEY, this.LIB_SYNC_KEY, window.PlaylistPlugin?.PLAYLIST_KEY].filter(Boolean)
       .forEach(key => localStorage.removeItem(this.personalKey(key, uid)));
+    ["tracks", "playlists"].forEach(kind => localStorage.removeItem(`ismusic_v3_library_migrated_${uid}:${kind}`));
     if (localStorage.getItem(this.LEGACY_OWNER_KEY) === uid) {
       [this.LIB_KEY, this.PLAY_KEY, window.PlaylistPlugin?.PLAYLIST_KEY].filter(Boolean)
         .forEach(key => localStorage.removeItem(key));
@@ -158,9 +214,40 @@ const Store = {
   getArtist(id) {
     return this.state.artists.find(a => a.id === id) || { name: "Unknown Artist", bio: "", photoUrl: "", ownerId: "" };
   },
+  getAlbums(artistId = "") {
+    const albums = new Map();
+    this.state.albums.filter(album => !artistId || album.artistId === artistId).forEach(album => {
+      albums.set(`${album.artistId}:${album.id}`, { ...album, track: null });
+    });
+    this.state.tracks.filter(track => (!artistId || track.artistId === artistId) && !track.albumId).forEach(track => {
+      const name = track.album || "Single";
+      if (this.state.albums.some(album => album.artistId === track.artistId && album.name === name)) return;
+      const key = `${track.artistId}:legacy:${name}`;
+      if (!albums.has(key)) albums.set(key, { id: "", artistId: track.artistId, name, track, legacy: true });
+    });
+    return [...albums.values()].map(album => {
+      const tracks = this.albumTrackList(album);
+      return { ...album, track: tracks[0] || album.track || null, count: tracks.length };
+    });
+  },
+  getAlbum(id, artistId = "", name = "") {
+    return this.state.albums.find(album => album.id === id) || this.getAlbums(artistId).find(album => !album.id && album.name === name);
+  },
+  albumTrackList(album) {
+    if (!album) return [];
+    return this.state.tracks.filter(track => track.artistId === album.artistId && (album.id ? track.albumId === album.id || (!track.albumId && (track.album || "Single") === album.name) : !track.albumId && (track.album || "Single") === album.name))
+      .sort((a, b) => {
+        const an = Number(a.trackNumber) || null, bn = Number(b.trackNumber) || null;
+        if (an && bn && an !== bn) return an - bn;
+        if (an && !bn) return -1;
+        if (!an && bn) return 1;
+        return String(a.title || "").localeCompare(String(b.title || ""), "ja");
+      });
+  },
   albumTracks(track) {
     if (!track) return [];
     const album = track.album || "Single";
+    if (track.albumId) return this.albumTrackList({ id: track.albumId, artistId: track.artistId, name: track.album });
     if (album === "Single") return [track];
     const tracks = this.state.tracks.filter(t => t.artistId === track.artistId && (t.album || "Single") === album);
     if (!tracks.some(t => t.id === track.id)) tracks.push(track);

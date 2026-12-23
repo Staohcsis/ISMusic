@@ -19,6 +19,7 @@ function value(input) {
   if (typeof input === "number") return { integerValue: String(input) };
   if (typeof input === "boolean") return { booleanValue: input };
   if (input === null) return { nullValue: null };
+  if (Array.isArray(input)) return { arrayValue: { values: input.map(value) } };
   return { stringValue: String(input) };
 }
 
@@ -160,6 +161,58 @@ test("profile avatars are private and writable only by their owner", async () =>
   assert.equal((await request("GET", path, null, "stranger")).status, 403);
   assert.equal((await request("PATCH", path, { photoFileName: "other.png" }, "stranger", ["photoFileName"])).status, 403);
   assert.equal((await request("PATCH", path, { photoUrl: "https://public.invalid/avatar" }, "avatar-user", ["photoUrl"])).status, 403);
+});
+
+test("library tracks and playlists are private and writable only by their owner", async () => {
+  const trackPath = "userLibraries/library-user/tracks/song";
+  const playlistPath = "userLibraries/library-user/playlists/list";
+  await request("DELETE", trackPath);
+  await request("DELETE", playlistPath);
+  assert.equal((await create(trackPath, { addedAt: 123 }, "library-user")).status, 200);
+  assert.equal((await request("GET", trackPath, null, "library-user")).status, 200);
+  assert.equal((await request("GET", trackPath, null, "stranger")).status, 403);
+  assert.equal((await request("PATCH", trackPath, { addedAt: 456 }, "stranger", ["addedAt"])).status, 403);
+  assert.equal((await create(playlistPath, { name: "Road", trackIds: ["song"], updatedAt: 1 }, "library-user")).status, 200);
+  assert.equal((await request("GET", playlistPath, null, "library-user")).status, 200);
+  assert.equal((await request("GET", playlistPath, null, "stranger")).status, 403);
+  assert.equal((await request("DELETE", playlistPath, null, "stranger")).status, 403);
+  assert.equal((await request("PATCH", playlistPath, { name: "" }, "library-user", ["name"])).status, 403);
+});
+
+test("albums are public to signed-in users but only their creator can manage them", async () => {
+  const path = "albums/creator-album";
+  await request("DELETE", path);
+  const album = { id: "creator-album", ownerId: "publisher", artistId: "artist-owner", name: "Debut", createdAt: 1, updatedAt: 1 };
+  assert.equal((await create(path, album, "stranger")).status, 403);
+  assert.equal((await create(path, album, "publisher")).status, 200);
+  assert.equal((await request("GET", path, null, "listener")).status, 200);
+  assert.equal((await request("GET", path, null, null)).status, 403);
+  assert.equal((await request("PATCH", path, { name: "Edited" }, "stranger", ["name"])).status, 403);
+  assert.equal((await request("PATCH", path, { name: "Edited" }, "publisher", ["name"])).status, 200);
+  assert.equal((await request("DELETE", path, null, "stranger")).status, 403);
+  assert.equal((await request("DELETE", path, null, "publisher")).status, 200);
+});
+
+test("album track assignments must reference an owned album from the same artist", async () => {
+  const albumPath = "albums/linked-album";
+  const trackPath = "tracks/album-track";
+  await request("DELETE", albumPath);
+  await seed(trackPath, track("album-track"));
+  const album = { id: "linked-album", ownerId: "publisher", artistId: "artist-owner", name: "Linked", createdAt: 1, updatedAt: 1 };
+  await seed(albumPath, album);
+  assert.equal((await request("PATCH", trackPath, { albumId: "linked-album", album: "Linked" }, "publisher", ["albumId", "album"])).status, 200);
+  assert.equal((await request("PATCH", trackPath, { albumId: "missing" }, "publisher", ["albumId"])).status, 403);
+  assert.equal((await request("PATCH", trackPath, { albumId: null, album: "Single" }, "publisher", ["albumId", "album"])).status, 200);
+});
+
+test("album and track assignment can be committed together by the creator", async () => {
+  const albumPath = "albums/batch-album";
+  const trackPath = "tracks/batch-album-track";
+  await request("DELETE", albumPath);
+  await seed(trackPath, track("batch-album-track"));
+  const album = { id: "batch-album", ownerId: "publisher", artistId: "artist-owner", name: "Batch", createdAt: 1, updatedAt: 1 };
+  const result = await commit([{ path: albumPath, data: album }, { path: trackPath, data: { albumId: "batch-album", album: "Batch" } }], "publisher");
+  assert.equal(result.status, 200);
 });
 
 test("artist requests are private and only admins can approve them", async () => {

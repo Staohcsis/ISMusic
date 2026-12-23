@@ -15,6 +15,8 @@
 - 例: `firebase deploy --only firestore:rules --project ismusic-f248a`
 - 管理者は管理者用の信頼できる環境から `admins/{uid}` を作成してください。ブラウザーから管理者を作成・変更することはできません。
 - 楽曲・アーティストはログイン済みユーザーに読み取りを許可します。アーティスト情報と曲の詳細編集は製作者本人のみ、管理者は他人の作品を削除のみできます。申請内容は本人と管理者だけが閲覧できます。
+- `albums/{albumId}` はログイン済みユーザーに読み取りを許可し、所有アーティスト本人のみ作成・編集・削除できます。アルバムへの曲の割り当ては同じアーティストの本人の楽曲だけに限ります。楽曲を削除せずにアルバムから外すこともできます。
+- `userLibraries/{uid}/tracks/{trackId}` と `userLibraries/{uid}/playlists/{playlistId}` は本人のみ読み書きできます。同じアカウントの端末間でライブラリとプレイリストを同期し、端末に保存した音源は同期しません。既存の端末データは初回同期時にクラウドへ取り込み、以後はクラウドの変更を反映します。
 - 楽曲の `trackNumber` は任意の1〜999、`duration` は任意の0以上の秒数です。楽曲を更新できる製作者だけがこれらを保存でき、再生数の更新では変更できません。
 - 再生数は `tracks/{trackId}.playCount`（曲全体）、`playStats/{uid}/tracks/{trackId}.playCount`（アカウント別・曲別）、`playStats/{uid}.playCount`（アカウント合計）に、同一トランザクションで1ずつ加算します。個人の集計は本人のみ閲覧でき、各カウンターの単独更新は禁止します。既存のローカル再生履歴は初回移行時の表示用で、過去の履歴をクラウドへ一括加算することはしません。ルールが3つの更新後の値を照合するため、クライアントは `FieldValue.increment()` ではなく、トランザクションで読み取った値に1を加えます。
 - 既存の `artists` / `tracks` に保存済みの `ownerEmail` は、必要に応じて管理者がバックアップと移行計画を作成したうえで削除してください。新規書き込みでは保存しません。
@@ -33,4 +35,5 @@
 
 - ブラウザーの回帰テスト: `tests/browser-tests.js`
 - Google ログインフローの回帰テスト: `node tests/auth-flow.test.cjs`
+- ライブラリ同期・アルバムの回帰テスト: `node tests/library-albums.test.cjs`
 - Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。
