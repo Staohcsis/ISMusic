@@ -7,6 +7,7 @@
 - GitHub Pages は Firebase Hosting ではないため、標準の Google ログインはモバイルを含めポップアップを使用します。`authDomain` が別オリジンのままリダイレクトを使うと、第三者ストレージを制限するブラウザーで認証後にログイン画面へ戻ることがあります。ポップアップが開かない場合はブラウザーの設定を確認するか、アプリ内ブラウザーではなく Safari / Chrome で公開サイトを開いてください。`ISMusicConfig.authRedirectEnabled` は通常 `false` のままにし、同一オリジンで Firebase 認証ヘルパーを配信するプロキシ・静的ホスティングと、対応する `authDomain`・OAuth リダイレクトURIを設定した場合にのみ `true` にしてください。詳細は [Firebase のリダイレクト認証のベストプラクティス](https://firebase.google.com/docs/auth/web/redirect-best-practices) を参照してください。
 - Drive API キーは公開ファイルの取得用です。必要な API と Web サイトのリファラーに制限してください。非公開ファイルの認可には使用できません。
 - サービスアカウント秘密鍵、OAuth クライアントシークレット、管理者トークン、環境固有の秘密はリポジトリに追加しないでください。公開済みの秘密情報は削除だけでなく、無効化・再発行してください。
+- 再生音量は同じブラウザーのローカルストレージに保存し、ログイン中のアカウントや端末間では同期しません。未保存時は 80% です。
 
 ## Firestore
 
@@ -44,5 +45,6 @@
 - ホームおすすめ・検索の回帰テスト: `node tests/discovery.test.cjs`
 - アカウント削除の回帰テスト: `node tests/account-deletion.test.cjs`
 - アカウントのアーティスト申請と歌詞表示の回帰テスト: `node tests/account-lyrics.test.cjs`
+- 音量の保存・復元の回帰テスト: `node tests/volume.test.cjs`
 - GAS 権限チェックの回帰テスト: `node tests/gas-permissions.test.cjs`（ネットワーク不要のモックテスト。実環境の認証・Drive操作は別途確認してください）
 - Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。

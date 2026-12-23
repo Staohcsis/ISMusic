@@ -1,6 +1,7 @@
 const Preferences = {
   theme: "black",
   repeat: "off",
+  volume: 0.8,
   profileName: "",
   profilePhoto: "",
   profilePhotoName: "",
@@ -10,6 +11,7 @@ const Preferences = {
   coverColor: null,
   uid: null,
   init() {
+    this.volume = this.readVolume();
     this.loadUser(null);
     this.bindAccount();
   },
@@ -22,6 +24,20 @@ const Preferences = {
       localStorage.setItem(this.key(name), value);
       if (name === "theme") localStorage.setItem("ismusic_theme", value);
     } catch (err) { console.warn("preferences save failed", err); }
+  },
+  readVolume() {
+    try {
+      const saved = localStorage.getItem("ismusic_volume");
+      if (saved === null || saved.trim() === "") return 0.8;
+      const volume = Number(saved);
+      return Number.isFinite(volume) && volume >= 0 && volume <= 1 ? volume : 0.8;
+    } catch (err) { console.warn("volume preference load failed", err); return 0.8; }
+  },
+  saveVolume(volume) {
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1 || volume === this.volume) return;
+    this.volume = volume;
+    try { localStorage.setItem("ismusic_volume", String(volume)); }
+    catch (err) { console.warn("volume preference save failed", err); }
   },
   loadUser(uid) {
     this.uid = uid || null;

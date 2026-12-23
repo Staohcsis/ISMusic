@@ -32,7 +32,7 @@ const App = {
     const syncLyrics = () => this.setLyricsVisible(this.defaultLyricsVisible());
     if (mobile.addEventListener) mobile.addEventListener("change", syncLyrics);
     else mobile.addListener(syncLyrics);
-    this.audio.volume = Number(document.getElementById("volBar")?.value || 0.8);
+    this.setVolume(window.Preferences?.volume ?? 0.8);
     const version = document.getElementById("appVersion");
     if (version) version.textContent = ISMusicConfig.appVersion;
     const audioHint = document.getElementById("audioUploadHint");
@@ -44,6 +44,21 @@ const App = {
     this.bindEvents();
     this.renderAll();
     this.hooks.onInit.forEach(fn => fn(this));
+  },
+
+  setVolume(volume) {
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1) return;
+    this.audio.volume = volume;
+    this.syncVolume();
+  },
+
+  syncVolume() {
+    const volume = this.audio.volume;
+    const desktop = document.getElementById("volBar");
+    const mobile = document.getElementById("nowVol");
+    if (desktop) desktop.value = volume;
+    if (mobile) mobile.value = volume;
+    window.Preferences?.saveVolume(volume);
   },
 
   getCoverSrc(track) {
@@ -575,9 +590,9 @@ const App = {
     playerInfo?.addEventListener("keydown", e => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.navigate("nowPlaying"); }
     });
-    document.getElementById("volBar").addEventListener("input", (e) => { this.audio.volume = Number(e.target.value); });
+    document.getElementById("volBar").addEventListener("input", e => this.setVolume(Number(e.target.value)));
     document.getElementById("seekBar").addEventListener("input", (e) => { if (this.audio.duration) this.audio.currentTime = Number(e.target.value); });
-    document.getElementById("nowVol")?.addEventListener("input", e => { this.audio.volume = Number(e.target.value); });
+    document.getElementById("nowVol")?.addEventListener("input", e => this.setVolume(Number(e.target.value)));
     document.getElementById("nowSeek")?.addEventListener("input", e => { if (this.audio.duration) this.audio.currentTime = Number(e.target.value); });
     document.getElementById("btnClearAllCache")?.addEventListener("click", async () => {
       if (Utils.tasks.has("clear-cache")) return;
@@ -632,10 +647,7 @@ const App = {
       }
       this.updateMediaPosition();
     });
-    this.audio.addEventListener("volumechange", () => {
-      document.getElementById("volBar").value = this.audio.volume;
-      document.getElementById("nowVol").value = this.audio.volume;
-    });
+    this.audio.addEventListener("volumechange", () => this.syncVolume());
     this.audio.addEventListener("timeupdate", () => this.onTimeUpdate());
     this.audio.addEventListener("play", () => {
       this.setPlayButton(true);
