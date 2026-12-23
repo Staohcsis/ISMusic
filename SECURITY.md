@@ -33,6 +33,7 @@
 - GAS Webhook は URL の公開だけで操作できないようにし、Firebase ID トークンの署名・有効期限・対象プロジェクトを検証してください。`ownerUid`、フォルダID、`origin` はクライアントから送られる値なので単独で信頼しないでください。操作対象の所有者と管理者権限をサーバー側で照合してください。
 - GAS の確認用本体は `コード.gs` です。デプロイする場合は Firebase ID トークンを使って Firestore の `admins/{uid}`、`approvedPublishers/{uid}`、必要時は `artists` を照合します。管理者は Firestore の `admins/{uid}` で管理し、GAS の `ADMIN_EMAIL` は Drive の所有者を共有先に重複追加しないためだけに使用します。GAS の `UrlFetchApp` は Firestore REST API へ HTTPS でアクセスするため、対象プロジェクトで Firestore API が有効であることを確認してください。既存の投稿者に承認ドキュメントがなくても、本人所有のアーティストがあれば投稿できます。
 - Drive のフォルダ・ファイルIDは、`ISMusic/<uid>/<artist>/Music/<trackId>/<title>/` 配下の対象に限定します。フォルダを指定した削除は曲のタイトルフォルダだけです。差し替え時の個別ファイル削除には `trackId` を送ります。既存データが別構造の場合は、先に構造と保存済みIDを確認してください。
+- iPhone の音源選択は `audio/*` ではなく WAV / M4A / MP3 の拡張子を指定しています。写真ではなく「ファイル」または「ブラウズ」から、端末・iCloud Drive などに保存した音源を選択してください。
 - アップロード時の `origin_not_allowed` は GAS 側の許可オリジン判定です。公開サイトは `https://staohcsis.github.io/ISMusic/`、ブラウザーが送るオリジンは末尾スラッシュなしの `https://staohcsis.github.io` です。GAS の許可リストをこの値で確認し、変更後は新しいバージョンをデプロイしてください。ローカルの `file://` / `null` は本番の許可リストに追加しないでください。ローカルHTTPで検証する場合だけ、使用する `http://localhost:4173` などを開発用に明示的に許可してください。
 - `コード.gs` は確認用のコピーです。本番 Webhook は別途 GAS にデプロイしてください。取得プロキシはこの本体には含まれません。
 - 音源・ジャケット・歌詞を差し替えた後は、Firestore に新しいIDを保存してから、既存の GAS `deleteTrackFolder` アクションへ古いファイルIDだけを送ってゴミ箱に移します。`trackId` を送り、`trackFolderId` は送らず、曲フォルダ全体は削除しません。GAS は対象外のIDや削除失敗をエラーにし、戻り値の `trashedCount` も確認します。
@@ -46,5 +47,6 @@
 - アカウント削除の回帰テスト: `node tests/account-deletion.test.cjs`
 - アカウントのアーティスト申請と歌詞表示の回帰テスト: `node tests/account-lyrics.test.cjs`
 - 音量の保存・復元の回帰テスト: `node tests/volume.test.cjs`
+- 音源ファイル選択の回帰テスト: `node tests/audio-picker.test.cjs`（iPhone 実機の選択画面は別途確認してください）
 - GAS 権限チェックの回帰テスト: `node tests/gas-permissions.test.cjs`（ネットワーク不要のモックテスト。実環境の認証・Drive操作は別途確認してください）
 - Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。

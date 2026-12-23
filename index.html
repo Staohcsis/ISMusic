@@ -320,8 +320,9 @@
             </div>
             <div class="field">
               <label for="tAudioFile">音源ファイル（WAV / M4A / MP3） *</label>
-              <input type="file" id="tAudioFile" accept="audio/*" />
+              <input type="file" id="tAudioFile" accept=".wav,.m4a,.mp3" aria-describedby="audioPickerHint audioUploadHint" />
               <div class="audio-file-actions"><button type="button" class="btn btn-sm btn-ghost hidden" id="btnChooseTrackAudio">音源を差し替える</button><button type="button" class="btn btn-sm btn-ghost hidden" id="btnFetchTrackAudio">サーバーから取得</button></div>
+              <span class="hint" id="audioPickerHint">iPhoneでは「ファイル」または「ブラウズ」から、保存した音源を選択してください。</span>
               <span class="hint" id="audioUploadHint">サーバーへ自動保管</span>
               <span class="hint" id="tAudioSavedStatus">新規投稿では音源ファイルを選択してください。</span>
             </div>
