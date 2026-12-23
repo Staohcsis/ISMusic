@@ -214,6 +214,35 @@ const Store = {
   getArtist(id) {
     return this.state.artists.find(a => a.id === id) || { name: "Unknown Artist", bio: "", photoUrl: "", ownerId: "" };
   },
+  isSingle(track) {
+    if (typeof track?.singleRelease === "boolean") return track.singleRelease;
+    if (!track) return false;
+    if (track.albumId) {
+      const album = this.state.albums.find(item => item.id === track.albumId);
+      return !album || (Array.isArray(album.trackIds) && !album.trackIds.includes(track.id));
+    }
+    return !track.albumId;
+  },
+  trackLabel(track) {
+    if (track?.singleRelease === false) return "アルバム収録";
+    if (track?.singleRelease === true || !track?.album || track.album === "Single") return "Single";
+    if (track?.album && track.album !== "Single" && !track.albumId) return track.album;
+    return "アルバム収録";
+  },
+  visibleTracks() { return this.state.tracks.filter(track => this.isSingle(track)); },
+  trackAlbums(track) {
+    if (!track) return [];
+    return this.getAlbums(track.artistId).filter(album => album.id && this.trackInAlbum(track, album));
+  },
+  trackInAlbum(track, album) {
+    if (!track || !album || track.artistId !== album.artistId) return false;
+    if (album.id) {
+      if (Array.isArray(album.trackIds)) return album.trackIds.includes(track.id);
+      return track.albumId === album.id || (!track.albumId && track.album === album.name);
+    }
+    if (album.name === "Single") return track.singleRelease === true || (track.singleRelease !== false && !track.albumId && (!track.album || track.album === "Single"));
+    return !track.albumId && track.album === album.name;
+  },
   recommendationScore(track) {
     return (this.getPersonalPlayCount(track.id) || 0) * 4
       + (this.state.genreCounts[track.genre] || 0) * 2
@@ -245,9 +274,14 @@ const Store = {
     this.state.albums.filter(album => !artistId || album.artistId === artistId).forEach(album => {
       albums.set(`${album.artistId}:${album.id}`, { ...album, track: null });
     });
-    this.state.tracks.filter(track => (!artistId || track.artistId === artistId) && !track.albumId).forEach(track => {
+    this.state.tracks.filter(track => !artistId || track.artistId === artistId).forEach(track => {
       const name = track.album || "Single";
-      if (this.state.albums.some(album => album.artistId === track.artistId && album.name === name)) return;
+      if (name === "Single" && !this.isSingle(track)) return;
+      if (name !== "Single" && track.singleRelease === true) {
+        const singleKey = `${track.artistId}:legacy:Single`;
+        if (!albums.has(singleKey)) albums.set(singleKey, { id: "", artistId: track.artistId, name: "Single", track, legacy: true });
+      }
+      if (name !== "Single" && (track.albumId || this.state.albums.some(album => album.artistId === track.artistId && album.name === name))) return;
       const key = `${track.artistId}:legacy:${name}`;
       if (!albums.has(key)) albums.set(key, { id: "", artistId: track.artistId, name, track, legacy: true });
     });
@@ -261,21 +295,34 @@ const Store = {
   },
   albumTrackList(album) {
     if (!album) return [];
-    return this.state.tracks.filter(track => track.artistId === album.artistId && (album.id ? track.albumId === album.id || (!track.albumId && (track.album || "Single") === album.name) : !track.albumId && (track.album || "Single") === album.name))
+    const order = Array.isArray(album.trackIds) ? album.trackIds : [];
+    const tracks = this.state.tracks.filter(track => this.trackInAlbum(track, album));
+    return tracks
       .sort((a, b) => {
-        const an = Number(a.trackNumber) || null, bn = Number(b.trackNumber) || null;
+        const an = Number(album.trackNumbers?.[a.id] ?? (Array.isArray(album.trackIds) ? null : a.trackNumber)) || null;
+        const bn = Number(album.trackNumbers?.[b.id] ?? (Array.isArray(album.trackIds) ? null : b.trackNumber)) || null;
         if (an && bn && an !== bn) return an - bn;
         if (an && !bn) return -1;
         if (!an && bn) return 1;
+        const ai = order.indexOf(a.id), bi = order.indexOf(b.id);
+        if (ai !== -1 && bi !== -1 && ai !== bi) return ai - bi;
         return String(a.title || "").localeCompare(String(b.title || ""), "ja");
       });
   },
+  albumTrackNumber(album, track) {
+    const number = album?.trackNumbers?.[track.id] ?? (album && !Array.isArray(album.trackIds) && this.trackInAlbum(track, album) ? track.trackNumber : null);
+    return Number(number) || null;
+  },
   albumTracks(track) {
     if (!track) return [];
-    const album = track.album || "Single";
-    if (track.albumId) return this.albumTrackList({ id: track.albumId, artistId: track.artistId, name: track.album });
-    if (album === "Single") return [track];
-    const tracks = this.state.tracks.filter(t => t.artistId === track.artistId && (t.album || "Single") === album);
+    if (track.singleRelease === true || !track.album || track.album === "Single") return [track];
+    if (track.albumId) {
+      const album = this.state.albums.find(item => item.id === track.albumId);
+      if (album) return this.albumTrackList(album);
+      return [track];
+    }
+    const album = track.album;
+    const tracks = this.state.tracks.filter(t => !t.albumId && t.artistId === track.artistId && t.album === album);
     if (!tracks.some(t => t.id === track.id)) tracks.push(track);
     return tracks
       .sort((a, b) => {

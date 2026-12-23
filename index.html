@@ -210,6 +210,7 @@
       <section id="view-trackDetail" class="hidden">
         <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseTrackDetail">← 戻る</button><span class="eyebrow">TRACK DETAILS</span></div>
         <div class="track-detail"><div class="detail-cover" id="detailCover">No Cover</div><div class="detail-info"><h1 id="detailTitle">楽曲詳細</h1><p><button type="button" class="text-action" id="detailArtist">—</button></p><div id="detailBadges"></div><p id="detailDesc"></p><div class="detail-actions"><button type="button" class="btn" id="detailPlay"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailLibrary" aria-label="ライブラリに追加"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailDownload" aria-label="ダウンロード"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg></button></div></div></div>
+        <div class="detail-actions hidden" id="detailAlbums" aria-label="収録アルバム"></div>
         <div class="album-track-list" id="detailTracks" aria-label="収録曲"></div>
       </section>
 
@@ -233,7 +234,7 @@
           <div class="field"><label for="albumName">アルバム名 *</label><input type="text" id="albumName" required maxlength="100" placeholder="アルバム名"></div>
           <div class="field"><label for="albumDescription">アルバム説明</label><textarea id="albumDescription" maxlength="2000" placeholder="アルバムの紹介"></textarea></div>
           <div class="field"><label for="albumCoverFile">ジャケット画像</label><input type="file" id="albumCoverFile" accept="image/png,image/jpeg,image/webp,image/gif"><span class="hint" id="albumCoverStatus">画像は未選択です。</span><img id="albumCoverPreview" class="upload-preview hidden" alt="アルバムジャケットのプレビュー"></div>
-          <div class="field"><span>収録曲</span><p class="hint">チェックした曲をアルバムに追加します。順番は1〜999で指定できます。</p><div id="albumTrackChoices" class="album-track-choices"></div></div>
+          <div class="field"><span>収録曲</span><p class="hint">同じ楽曲を複数のアルバムに追加できます。順番はこのアルバムだけに保存され、元の楽曲は変更されません。</p><div id="albumTrackChoices" class="album-track-choices"></div></div>
           <div style="display:flex;gap:10px;justify-content:flex-end;"><button type="button" class="btn btn-ghost" id="btnCancelAlbum">キャンセル</button><button type="submit" class="btn" id="albumSubmit">保存</button></div>
         </form>
       </section>
@@ -290,17 +291,14 @@
 
           <div class="form-row">
             <div class="field">
-              <label for="tAlbum">アルバム（空欄なら Single）</label>
-              <input type="text" id="tAlbum" list="trackAlbumOptions" placeholder="Single" />
-              <datalist id="trackAlbumOptions"></datalist>
+              <label class="single-release" for="tSingleRelease"><input type="checkbox" id="tSingleRelease" checked>Singleを配信する</label>
+              <span class="hint">チェックすると、アルバムに収録していても単独で配信します。外すとアルバムからのみ公開されます。</span>
             </div>
             <div class="field">
               <label for="tGenre">ジャンル</label>
               <input type="text" id="tGenre" placeholder="例：Alternative Rock" />
             </div>
           </div>
-
-          <div class="field"><label for="tTrackNumber">トラック番号（任意）</label><input type="number" id="tTrackNumber" min="1" max="999" placeholder="例：1"><span class="hint">アルバム内の順番です。未入力の曲は50音順に並びます。</span></div>
 
           <div class="form-row">
             <div class="field">

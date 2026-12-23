@@ -765,6 +765,8 @@ body.player-expanded .player-bar { display: none; }
 .album-choice strong, .album-choice small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .album-choice small { color: var(--text-sub); }
 .album-choice input[type="number"] { width: 100%; min-width: 0; }
+.single-release { display: flex; align-items: center; gap: 8px; }
+.single-release input { width: auto; margin: 0; }
 .detail-info #detailBadges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .detail-actions .detail-icon-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; color: var(--accent); }

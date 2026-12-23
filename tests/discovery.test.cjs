@@ -8,10 +8,10 @@ const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 const artists = [{ id: "a", name: "North", bio: "Aurora collective" }, { id: "b", name: "South", bio: "Jazz group" }];
 const tracks = [
-  { id: "one", title: "Aurora Song", artistId: "a", album: "Night Drive", albumId: "night", genre: "Rock", createdAt: 1, playCount: 0 },
+  { id: "one", title: "Aurora Song", artistId: "a", album: "Night Drive", albumId: "night", singleRelease: true, genre: "Rock", createdAt: 1, playCount: 0 },
   { id: "two", title: "Blue", artistId: "b", album: "Blue Album", genre: "Jazz", createdAt: 2, playCount: 2 }
 ];
-const albums = [{ id: "night", name: "Night Drive", artistId: "a", description: "Aurora journeys" }, { id: "empty", name: "Empty Album", artistId: "b", description: "Hidden phrase" }];
+const albums = [{ id: "night", name: "Night Drive", artistId: "a", description: "Aurora journeys", trackIds: ["one"] }, { id: "empty", name: "Empty Album", artistId: "b", description: "Hidden phrase", trackIds: [] }];
 
 function setup() {
   const elements = new Map(), types = ["all", "tracks", "albums", "artists"].map(type => {

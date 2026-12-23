@@ -147,7 +147,7 @@ test("legacy albums group by artist and explicit albums retain empty albums", ()
   assert.equal(albums.find(item => item.name === "Single").count, 1);
 });
 
-test("creator album creation assigns tracks and editing clears removed tracks", async () => {
+test("creator albums own their track references and editing does not mutate tracks", async () => {
   const db = backend(), a = setup(db);
   a.Store.state.tracks = [track("one"), track("two")];
   await db.collection("tracks").doc("one").set(a.Store.state.tracks[0]);
@@ -159,18 +159,56 @@ test("creator album creation assigns tracks and editing clears removed tracks", 
   await a.Album.save();
   const album = a.Store.state.albums[0];
   assert.equal(album.name, "Debut");
-  assert.equal(a.Store.state.tracks[0].albumId, album.id);
-  assert.equal(a.Store.state.tracks[0].album, "Debut");
+  assert.deepEqual([...album.trackIds], ["one"]);
+  assert.equal(a.Store.state.tracks[0].albumId, undefined);
+  assert.equal(a.Store.state.tracks[0].album, "Single");
   assert.equal(a.Store.state.tracks[1].album, "Single");
   a.Album.openEdit(album);
   a.get("albumName").value = "Renamed";
   a.Album.selected.delete("one");
   a.Album.selected.add("two");
   await a.Album.save();
-  assert.equal(a.Store.state.tracks[0].albumId, null);
-  assert.equal(a.Store.state.tracks[1].albumId, album.id);
-  assert.equal(a.Store.state.tracks[1].album, "Renamed");
+  assert.deepEqual([...a.Store.state.albums[0].trackIds], ["two"]);
+  assert.equal(a.Store.state.tracks[0].albumId, undefined);
+  assert.equal(a.Store.state.tracks[1].albumId, undefined);
+  assert.equal(a.Store.state.tracks[1].album, "Single");
   assert.equal(db.data.get("albums").get(album.id).name, "Renamed");
+});
+
+test("a track can belong to multiple albums with independent order and single release", async () => {
+  const a = setup();
+  a.Store.state.tracks = [track("one", { singleRelease: true }), track("two", { singleRelease: false })];
+  a.Store.state.albums = [
+    { id: "first", artistId: "artist", name: "First", trackIds: ["one", "two"], trackNumbers: { one: 2, two: 1 } },
+    { id: "best", artistId: "artist", name: "Best", trackIds: ["one"], trackNumbers: { one: 1 } }
+  ];
+  assert.deepEqual(a.Store.albumTrackList(a.Store.state.albums[0]).map(item => item.id), ["two", "one"]);
+  assert.deepEqual(a.Store.albumTrackList(a.Store.state.albums[1]).map(item => item.id), ["one"]);
+  assert.deepEqual(Array.from(a.Store.trackAlbums(a.Store.state.tracks[0]), item => item.id), ["first", "best"]);
+  assert.deepEqual(a.Store.visibleTracks().map(item => item.id), ["one"]);
+  const single = a.Store.getAlbums("artist").find(item => item.name === "Single");
+  assert.deepEqual(a.Store.albumTrackList(single).map(item => item.id), ["one"]);
+  await a.Album.delete(a.Store.state.albums[0]);
+  assert.deepEqual(Array.from(a.Store.trackAlbums(a.Store.state.tracks[0]), item => item.id), ["best"]);
+  assert.equal(a.Store.state.tracks[0].singleRelease, true);
+});
+
+test("legacy album data is used only until album references are saved", () => {
+  const a = setup();
+  a.Store.state.tracks = [track("one", { albumId: "old", album: "Old" }), track("two", { album: "Old" })];
+  a.Store.state.albums = [{ id: "old", artistId: "artist", name: "Old" }];
+  assert.deepEqual(a.Store.albumTrackList(a.Store.state.albums[0]).map(item => item.id), ["one", "two"]);
+  assert.equal(a.Store.isSingle(a.Store.state.tracks[0]), false);
+  a.Store.state.albums[0].trackIds = ["two"];
+  assert.deepEqual(a.Store.albumTrackList(a.Store.state.albums[0]).map(item => item.id), ["two"]);
+  assert.equal(a.Store.isSingle(a.Store.state.tracks[0]), true);
+});
+
+test("track editor exposes single release as a checked-by-default option", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.match(html, /<input type="checkbox" id="tSingleRelease" checked>/);
+  assert.match(html, /Singleを配信する/);
+  assert.doesNotMatch(html, /id="tAlbum"/);
 });
 
 test("album creation is unavailable to listeners and same-artist names cannot duplicate", async () => {
@@ -198,7 +236,7 @@ test("artist detail shows bio, albums and tracks and hides creator actions for l
     return elements.get(id);
   };
   const Store = { state: { artists: [{ ...artist, bio: "Artist bio" }], tracks: [track("one")] },
-    getArtist: () => artist, getAlbums: () => [{ id: "album", artistId: "artist", name: "Debut" }], albumTrackList: () => [track("one")], isInLibrary: () => false, getPlayCount: () => 0 };
+    getArtist: () => artist, getAlbums: () => [{ id: "album", artistId: "artist", name: "Debut" }], albumTrackList: () => [track("one")], isInLibrary: () => false, getPlayCount: () => 0, isSingle: () => true, trackLabel: () => "Single" };
   const context = vm.createContext({ document: { getElementById: get, querySelector: () => null }, Store, Utils: { esc: value => String(value ?? ""), emptyState: text => text }, StorageEngine: { savedIds: new Set(), syncingIds: new Set() }, AuthzPlugin: { canEditArtist: () => false }, ISMusicConfig: { driveAccess: "public" } });
   context.window = context;
   vm.runInContext(load("app.js"), context);

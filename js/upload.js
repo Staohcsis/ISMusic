@@ -124,6 +124,7 @@ const EditAndStampPlugin = {
     if (this.isSubmittingTrack) return;
     this.editingTrackId = null;
     document.getElementById("trackForm").reset();
+    document.getElementById("tSingleRelease").checked = true;
     document.getElementById("trackSubmitBtn").textContent = "投稿する";
     this.showTrackFiles(null);
     this.lines = [];
@@ -567,12 +568,7 @@ const EditAndStampPlugin = {
         const coverFile = document.getElementById("tCoverFile").files[0];
         const title = document.getElementById("tTitle").value.trim();
         if (!title) throw new Error("タイトルを入力してください。");
-        const albumName = document.getElementById("tAlbum").value.trim() || "Single";
-        const album = Store.state.albums.find(item => item.artistId === artistId && item.name === albumName);
-        const albumId = album?.id || (existingTrack?.album === albumName ? existingTrack.albumId : null) || null;
-        const trackNumberText = document.getElementById("tTrackNumber").value.trim();
-        const trackNumber = trackNumberText ? Number(trackNumberText) : null;
-        if (trackNumber !== null && (!Number.isInteger(trackNumber) || trackNumber < 1 || trackNumber > 999)) throw new Error("トラック番号は1〜999の整数で入力してください。");
+        const singleRelease = document.getElementById("tSingleRelease").checked;
         const duration = audioFile ? await Utils.audioDuration(audioFile) : (existingTrack?.duration || null);
         const lyricsText = document.getElementById("tLyrics").value;
         const trackId = this.editingTrackId || Utils.uid("track");
@@ -616,11 +612,9 @@ const EditAndStampPlugin = {
           Object.assign(trackObj, {
             artistId,
             title,
-            album: albumName,
-            albumId,
+            singleRelease,
             genre: document.getElementById("tGenre").value.trim() || "Other",
             bpm: Number(document.getElementById("tBpm").value) || null,
-            trackNumber,
             duration,
             driveFolder: finalDriveFolder,
             driveFileId,
@@ -640,11 +634,10 @@ const EditAndStampPlugin = {
             ownerId: Store.state.currentUser?.uid || "",
             artistId,
             title,
-            album: albumName,
-            ...(albumId ? { albumId } : {}),
+            album: "Single",
+            singleRelease,
             genre: document.getElementById("tGenre").value.trim() || "Other",
             bpm: Number(document.getElementById("tBpm").value) || null,
-            trackNumber,
             duration,
             driveFolder: finalDriveFolder,
             driveFileId,
@@ -665,10 +658,8 @@ const EditAndStampPlugin = {
         const cloudItem = { ...trackObj, audioUrl: (trackObj.audioUrl && trackObj.audioUrl.startsWith("blob:")) ? "" : (trackObj.audioUrl || ""), updatedAt: Date.now() };
         if (typeof cloudItem.coverUrl === "string" && cloudItem.coverUrl.length > ISMusicConfig.maxFirestoreCoverLen) cloudItem.coverUrl = "";
         if (existingTrack) delete cloudItem.playCount;
-        if (existingTrack && albumId === (existingTrack.albumId ?? null)) delete cloudItem.albumId;
-        if (existingTrack && trackNumber === (existingTrack.trackNumber ?? null)) delete cloudItem.trackNumber;
+        if (existingTrack && existingTrack.singleRelease === singleRelease) delete cloudItem.singleRelease;
         if (existingTrack && !audioFile && duration === (existingTrack.duration ?? null)) delete cloudItem.duration;
-        if (cloudItem.trackNumber === null && !(existingTrack && existingTrack.trackNumber != null)) delete cloudItem.trackNumber;
         if (cloudItem.duration === null && !(existingTrack && existingTrack.duration != null && audioFile)) delete cloudItem.duration;
         Utils.updateTask("track-submit", "楽曲情報をサーバーへ保存中...");
         await firebase.firestore().collection("tracks").doc(String(trackObj.id)).set(cloudItem, { merge: true });
@@ -807,10 +798,9 @@ const EditAndStampPlugin = {
     App.renderArtistSelect();
     document.getElementById("tTitle").value = t.title || "";
     document.getElementById("tArtistId").value = t.artistId || "";
-    document.getElementById("tAlbum").value = t.album || "Single";
+    document.getElementById("tSingleRelease").checked = Store.isSingle(t);
     document.getElementById("tGenre").value = t.genre || "";
     document.getElementById("tBpm").value = t.bpm || "";
-    document.getElementById("tTrackNumber").value = t.trackNumber || "";
     document.getElementById("tDriveFileId").value = t.driveFileId || "";
     document.getElementById("tDesc").value = t.description || "";
     document.getElementById("tLyrics").value = t.lyrics || "";

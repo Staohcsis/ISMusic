@@ -141,12 +141,17 @@ const SearchPlugin = {
       if (!showTracks) return false;
       if (this.filters.artistId && track.artistId !== this.filters.artistId) return false;
       if (this.filters.genre && track.genre !== this.filters.genre) return false;
-      if (this.filters.albumId && track.albumId !== this.filters.albumId) return false;
-      if (this.filters.album && (track.album || "Single") !== this.filters.album) return false;
+      if (this.filters.albumId || this.filters.album) {
+        if (this.filters.albumId || this.filters.artistId) {
+          const album = Store.getAlbum(this.filters.albumId || "", this.filters.artistId, this.filters.album);
+          if (album ? !Store.trackInAlbum(track, album) : this.filters.albumId || (track.album || "Single") !== this.filters.album) return false;
+        } else if (!Store.getAlbums(track.artistId).some(album => album.name === this.filters.album && Store.trackInAlbum(track, album))) return false;
+      } else if (!Store.isSingle(track)) return false;
       const bpm = Number(track.bpm);
       if (minB > -Infinity && (!bpm || bpm < minB)) return false;
       if (maxB < Infinity && (!bpm || bpm > maxB)) return false;
-      if (query && !this.matchesQuery(query, track.title, track.album, track.genre, track.description, track.lyrics, Store.getArtist(track.artistId).name, Store.state.albums.find(album => album.id === track.albumId)?.description)) return false;
+      const trackAlbums = Store.trackAlbums(track);
+      if (query && !this.matchesQuery(query, track.title, track.albumId ? "" : track.album, track.genre, track.description, track.lyrics, Store.getArtist(track.artistId).name, ...trackAlbums.flatMap(album => [album.name, album.description]))) return false;
       return true;
     });
     items.sort((a, b) => {
@@ -306,7 +311,8 @@ const AlbumPlugin = {
     if (!artist) return Utils.toast("アルバムを作成できるのはアーティスト本人です。", { type: "error" });
     this.editingId = null;
     this.artistId = artist.id;
-    this.selected = new Set(name ? Store.state.tracks.filter(track => track.artistId === artist.id && !track.albumId && track.album === name).map(track => track.id) : []);
+    const legacy = name ? Store.getAlbums(artist.id).find(album => !album.id && album.name === name) : null;
+    this.selected = new Set(legacy ? Store.albumTrackList(legacy).map(track => track.id) : []);
     this.coverUrl = ""; this.coverFileName = "";
     this.renderForm(name);
     App.navigate("editAlbum");
@@ -344,9 +350,10 @@ const AlbumPlugin = {
     const box = document.getElementById("albumTrackChoices");
     if (!box) return;
     const tracks = Store.state.tracks.filter(track => track.artistId === this.artistId && track.ownerId === Store.state.currentUser?.uid);
+    const album = Store.state.albums.find(item => item.id === this.editingId);
     box.innerHTML = tracks.length ? tracks.map(track => {
-      const album = Store.state.albums.find(item => item.id === track.albumId);
-      return `<label class="album-choice"><input type="checkbox" data-album-track="${Utils.esc(track.id)}" ${this.selected.has(track.id) ? "checked" : ""}><span><strong>${Utils.esc(track.title)}</strong><small>${Utils.esc(album?.name || track.album || "Single")}</small></span><input type="number" min="1" max="999" placeholder="順番" aria-label="${Utils.esc(track.title)}のトラック番号" data-album-number="${Utils.esc(track.id)}" value="${track.trackNumber || ""}"></label>`;
+      const number = Store.albumTrackNumber(album, track);
+      return `<label class="album-choice"><input type="checkbox" data-album-track="${Utils.esc(track.id)}" ${this.selected.has(track.id) ? "checked" : ""}><span><strong>${Utils.esc(track.title)}</strong><small>${Utils.esc(Store.isSingle(track) ? "Single配信中" : "アルバム収録のみ")}</small></span><input type="number" min="1" max="999" placeholder="順番" aria-label="${Utils.esc(track.title)}のトラック番号" data-album-number="${Utils.esc(track.id)}" value="${number || ""}"></label>`;
     }).join("") : `<p class="hint">このアーティストの楽曲はまだありません。投稿した楽曲をあとから追加できます。</p>`;
   },
 
@@ -377,32 +384,16 @@ const AlbumPlugin = {
     try {
       const coverUrl = file ? await Utils.prepareImage(file) : this.coverUrl;
       if (coverUrl.length >= ISMusicConfig.maxFirestoreCoverLen) throw new Error("ジャケット画像が大きすぎます。");
+      const trackIds = [...this.selected].filter(id => Store.state.tracks.some(track => track.id === id && track.artistId === artist.id && track.ownerId === Store.state.currentUser.uid));
+      const previous = Store.state.albums.find(item => item.id === this.editingId);
+      const trackNumbers = Object.fromEntries(trackIds.map(id => [id, numbers.has(id) ? numbers.get(id) : Store.albumTrackNumber(previous, Store.state.tracks.find(track => track.id === id))]).filter(([, number]) => number !== null));
       const album = { id: this.editingId || Utils.uid("album"), artistId: artist.id, ownerId: Store.state.currentUser.uid, name,
-        description: document.getElementById("albumDescription").value.trim(), coverUrl, coverFileName: file?.name || this.coverFileName, updatedAt: Date.now() };
+        description: document.getElementById("albumDescription").value.trim(), coverUrl, coverFileName: file?.name || this.coverFileName, trackIds, trackNumbers, updatedAt: Date.now() };
       if (!this.editingId) album.createdAt = album.updatedAt;
       const batch = db.batch();
       batch.set(db.collection("albums").doc(album.id), album, { merge: true });
-      const changed = new Map();
-      for (const track of Store.state.tracks.filter(item => item.artistId === artist.id && item.ownerId === album.ownerId)) {
-        const selected = this.selected.has(track.id);
-        const linked = this.editingId && (track.albumId === this.editingId || (!track.albumId && track.album === Store.state.albums.find(item => item.id === this.editingId)?.name));
-        if (!selected && !linked) continue;
-        if (selected) {
-          const data = {};
-          if (track.albumId !== album.id) data.albumId = album.id;
-          if (track.album !== name) data.album = name;
-          const number = numbers.has(track.id) ? numbers.get(track.id) : (track.trackNumber ?? null);
-          if (number !== (track.trackNumber ?? null)) data.trackNumber = number;
-          if (Object.keys(data).length) changed.set(track.id, data);
-        } else if (linked) changed.set(track.id, { albumId: null, album: "Single" });
-      }
-      changed.forEach((data, id) => batch.update(db.collection("tracks").doc(id), { ...data, updatedAt: album.updatedAt }));
       await batch.commit();
       Store.state.albums = [...Store.state.albums.filter(item => item.id !== album.id), album];
-      changed.forEach((data, id) => {
-        const track = Store.state.tracks.find(item => item.id === id);
-        if (track) Object.assign(track, data);
-      });
       Store.save();
       App.renderAll();
       App.openAlbum(album.id, album.artistId, album.name);
@@ -415,17 +406,12 @@ const AlbumPlugin = {
 
   async delete(album) {
     if (!album?.id || !AuthzPlugin.canEditArtist(Store.getArtist(album.artistId)) || this.busy) return;
-    if (!Utils.confirmDanger(`「${album.name}」を削除しますか？`, "収録曲は削除されず、単独の曲になります。")) return;
+    if (!Utils.confirmDanger(`「${album.name}」を削除しますか？`, "収録曲や音源は削除されません。ほかのアルバムにも残ります。")) return;
     const db = window.FirebaseSyncPlugin?.db;
     if (!db) return Utils.toast("アルバムの削除にはログインが必要です。", { type: "error" });
     this.busy = true;
     try {
-      const batch = db.batch();
-      const tracks = Store.albumTrackList(album).filter(track => track.ownerId === Store.state.currentUser?.uid);
-      tracks.forEach(track => batch.update(db.collection("tracks").doc(track.id), { albumId: null, album: "Single", updatedAt: Date.now() }));
-      batch.delete(db.collection("albums").doc(album.id));
-      await batch.commit();
-      tracks.forEach(track => { track.albumId = null; track.album = "Single"; });
+      await db.collection("albums").doc(album.id).delete();
       Store.state.albums = Store.state.albums.filter(item => item.id !== album.id);
       Store.save(); App.renderAll(); App.openArtist(album.artistId);
       Utils.toast("アルバムを削除しました");

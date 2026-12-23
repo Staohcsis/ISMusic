@@ -20,6 +20,7 @@ function value(input) {
   if (typeof input === "boolean") return { booleanValue: input };
   if (input === null) return { nullValue: null };
   if (Array.isArray(input)) return { arrayValue: { values: input.map(value) } };
+  if (typeof input === "object") return { mapValue: { fields: Object.fromEntries(Object.entries(input).map(([key, item]) => [key, value(item)])) } };
   return { stringValue: String(input) };
 }
 
@@ -193,25 +194,26 @@ test("albums are public to signed-in users but only their creator can manage the
   assert.equal((await request("DELETE", path, null, "publisher")).status, 200);
 });
 
-test("album track assignments must reference an owned album from the same artist", async () => {
+test("album references belong to the album document and do not modify tracks", async () => {
   const albumPath = "albums/linked-album";
   const trackPath = "tracks/album-track";
   await request("DELETE", albumPath);
   await seed(trackPath, track("album-track"));
   const album = { id: "linked-album", ownerId: "publisher", artistId: "artist-owner", name: "Linked", createdAt: 1, updatedAt: 1 };
   await seed(albumPath, album);
-  assert.equal((await request("PATCH", trackPath, { albumId: "linked-album", album: "Linked" }, "publisher", ["albumId", "album"])).status, 200);
-  assert.equal((await request("PATCH", trackPath, { albumId: "missing" }, "publisher", ["albumId"])).status, 403);
-  assert.equal((await request("PATCH", trackPath, { albumId: null, album: "Single" }, "publisher", ["albumId", "album"])).status, 200);
+  assert.equal((await request("PATCH", albumPath, { trackIds: ["album-track"], trackNumbers: { "album-track": 2 } }, "publisher", ["trackIds", "trackNumbers"])).status, 200);
+  assert.equal((await request("PATCH", trackPath, { albumId: "linked-album", album: "Linked" }, "publisher", ["albumId", "album"])).status, 403);
+  assert.equal((await request("PATCH", trackPath, { singleRelease: true }, "publisher", ["singleRelease"])).status, 200);
+  assert.equal((await request("PATCH", trackPath, { singleRelease: "yes" }, "publisher", ["singleRelease"])).status, 403);
 });
 
-test("album and track assignment can be committed together by the creator", async () => {
+test("album and track data can be created independently by the creator", async () => {
   const albumPath = "albums/batch-album";
   const trackPath = "tracks/batch-album-track";
   await request("DELETE", albumPath);
   await seed(trackPath, track("batch-album-track"));
-  const album = { id: "batch-album", ownerId: "publisher", artistId: "artist-owner", name: "Batch", createdAt: 1, updatedAt: 1 };
-  const result = await commit([{ path: albumPath, data: album }, { path: trackPath, data: { albumId: "batch-album", album: "Batch" } }], "publisher");
+  const album = { id: "batch-album", ownerId: "publisher", artistId: "artist-owner", name: "Batch", trackIds: ["batch-album-track"], createdAt: 1, updatedAt: 1 };
+  const result = await commit([{ path: albumPath, data: album }, { path: trackPath, data: { singleRelease: false } }], "publisher");
   assert.equal(result.status, 200);
 });
 

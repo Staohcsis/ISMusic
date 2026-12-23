@@ -153,7 +153,7 @@ const App = {
     document.getElementById("btnArtistEdit").classList.toggle("hidden", !editable);
     const albums = Store.getAlbums(artist.id);
     document.getElementById("artistDetailAlbums").innerHTML = albums.length ? albums.map(album => this.albumCardHtml(album)).join("") : Utils.emptyState("アルバムはまだありません。", editable ? "アルバムを作成して楽曲をまとめられます。" : "公開されるとここに表示されます。");
-    const tracks = Store.state.tracks.filter(track => track.artistId === artist.id);
+    const tracks = Store.state.tracks.filter(track => track.artistId === artist.id && (editable || Store.isSingle(track)));
     document.getElementById("artistDetailTracks").innerHTML = tracks.length ? tracks.map(track => this.trackCardHtml(track, Store.state.tracks.indexOf(track))).join("") : Utils.emptyState("楽曲はまだありません。");
   },
 
@@ -170,18 +170,29 @@ const App = {
     document.getElementById("albumDetailDescription").textContent = album.description || "";
     const editable = Boolean(window.AuthzPlugin?.canEditArtist(Store.getArtist(album.artistId)));
     const edit = document.getElementById("btnAlbumEdit");
-    edit.classList.toggle("hidden", !editable);
+    edit.classList.toggle("hidden", !editable || (!album.id && album.name === "Single"));
     edit.textContent = album.id ? "アルバムを編集" : "アルバムとして登録";
     document.getElementById("btnAlbumDelete").classList.toggle("hidden", !editable || !album.id);
-    document.getElementById("albumDetailTracks").innerHTML = tracks.length ? tracks.map((track, index) => this.albumTrackHtml(track, index)).join("") : Utils.emptyState("収録曲はまだありません。");
+    document.getElementById("albumDetailTracks").innerHTML = tracks.length ? tracks.map((track, index) => this.albumTrackHtml(track, index, album)).join("") : Utils.emptyState("収録曲はまだありません。");
   },
 
-  albumTrackHtml(track, index) {
-    return `<div class="album-track" data-action="album-track" data-track-id="${Utils.esc(track.id)}" role="button" tabindex="0">
-      <span class="album-track-number">${track.trackNumber || index + 1}</span><strong>${Utils.esc(track.title || "楽曲")}</strong>
+  albumTrackHtml(track, index, album = null) {
+    return `<div class="album-track" data-action="album-track" data-track-id="${Utils.esc(track.id)}" ${album ? 'data-album-context="true"' : ""} role="button" tabindex="0">
+      <span class="album-track-number">${(album ? Store.albumTrackNumber(album, track) : track.trackNumber) || index + 1}</span><strong>${Utils.esc(track.title || "楽曲")}</strong>
       <span class="album-track-duration">${Number.isFinite(track.duration) && track.duration > 0 ? Utils.fmtTime(track.duration) : "--:--"}</span>
       <button type="button" class="icon-btn" data-action="menu" data-track-id="${Utils.esc(track.id)}" aria-label="メニュー">⋮</button>
     </div>`;
+  },
+
+  playAlbumTrack(id) {
+    const target = this.detailAlbum;
+    const album = target && Store.getAlbum(target.id, target.artistId, target.name);
+    if (!album) return this.playTrackById(id);
+    const ids = Store.albumTrackList(album).map(track => track.id);
+    const index = Store.state.tracks.findIndex(track => track.id === id);
+    if (index === -1 || !ids.includes(id)) return;
+    this.queue = ids;
+    return this.playTrack(index, { keepQueue: true });
   },
 
   renderTrackDetail() {
@@ -192,8 +203,14 @@ const App = {
     document.getElementById("detailTitle").textContent = track.title || "楽曲";
     document.getElementById("detailArtist").textContent = artist.name;
     document.getElementById("detailDesc").textContent = track.description || "";
-    document.getElementById("detailBadges").innerHTML = [track.album || "Single", track.genre, track.bpm ? `${track.bpm} BPM` : "", `再生 ${Store.getPlayCount(track)}回`]
+    document.getElementById("detailBadges").innerHTML = [Store.trackLabel(track), track.genre, track.bpm ? `${track.bpm} BPM` : "", `再生 ${Store.getPlayCount(track)}回`]
       .filter(Boolean).map(value => `<span class="badge">${Utils.esc(value)}</span>`).join("");
+    const albums = Store.trackAlbums(track);
+    const albumLinks = document.getElementById("detailAlbums");
+    if (albumLinks) {
+      albumLinks.innerHTML = albums.map(album => `<button type="button" class="btn btn-sm btn-ghost" data-action="album" data-album-id="${Utils.esc(album.id)}" data-artist-id="${Utils.esc(album.artistId)}" data-album="${Utils.esc(album.name)}">${Utils.esc(album.name)}</button>`).join("");
+      albumLinks.classList.toggle("hidden", !albums.length);
+    }
     const library = document.getElementById("detailLibrary");
     const inLibrary = Store.isInLibrary(track.id);
     library.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#icon-${inLibrary ? "check" : "plus"}"></use></svg>`;
@@ -239,7 +256,7 @@ const App = {
     const artist = Store.getArtist(track.artistId);
     const cover = this.getCoverSrc(track);
     const artwork = cover || location.protocol !== "file:" ? [{ src: new URL(cover || "assets/app-icon-touch.png", location.href).href }] : [];
-    navigator.mediaSession.metadata = new MediaMetadata({ title: track.title || "楽曲", artist: artist.name || "", album: track.album || "Single", artwork });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: track.title || "楽曲", artist: artist.name || "", album: Store.trackLabel(track), artwork });
   },
 
   updateMediaPosition() {
@@ -399,7 +416,10 @@ const App = {
       if (action === "download") { e.stopPropagation(); this.saveTrackOnly(el.dataset.trackId); }
       if (action === "remove-cache") { e.stopPropagation(); this.removeDownload(el.dataset.trackId); }
       if (action === "card-play") { e.stopPropagation(); this.playTrackById(el.dataset.trackId); }
-      if (action === "album-track") this.playTrackById(el.dataset.trackId);
+      if (action === "album-track") {
+        if (el.dataset.albumContext) this.playAlbumTrack(el.dataset.trackId);
+        else this.playTrackById(el.dataset.trackId);
+      }
       if (action === "artist") this.openArtist(el.dataset.artistId);
       if (action === "album") this.openAlbum(el.dataset.albumId, el.dataset.artistId, el.dataset.album);
       if (action === "genre") window.SearchPlugin?.filterByGenre(el.dataset.genre);
@@ -476,7 +496,6 @@ const App = {
       if (this.detailAlbum?.artistId === AlbumPlugin.artistId) this.openAlbum(this.detailAlbum.id, this.detailAlbum.artistId, this.detailAlbum.name);
       else this.openArtist(AlbumPlugin.artistId);
     });
-    document.getElementById("tArtistId")?.addEventListener("change", () => this.renderTrackAlbumOptions());
     document.getElementById("detailPlay")?.addEventListener("click", () => {
       this.playTrackById(this.detailTrackId);
       this.navigate("nowPlaying");
@@ -699,7 +718,7 @@ const App = {
           <button type="button" class="card-play" aria-label="再生" title="再生" data-action="card-play" data-track-id="${Utils.esc(t.id)}"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
         </div>
         <div class="card-title">${Utils.esc(t.title)}</div>
-        <div class="card-meta"><button type="button" class="text-action card-artist" data-action="artist" data-artist-id="${Utils.esc(t.artistId)}">${Utils.esc(artist.name)}</button> · ${Utils.esc(t.album || "Single")}</div>
+        <div class="card-meta"><button type="button" class="text-action card-artist" data-action="artist" data-artist-id="${Utils.esc(t.artistId)}">${Utils.esc(artist.name)}</button> · ${Utils.esc(Store.trackLabel(t))}</div>
         <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
           ${statusBadge}
           ${inLib ? `<span class="badge badge-lib">ライブラリ</span>` : ""}
@@ -726,7 +745,7 @@ const App = {
     }
     if (!recGrid || !popGrid) return;
 
-    const tracks = Store.state.tracks;
+    const tracks = Store.visibleTracks();
     if (!tracks.length) {
       if (recTitle) recTitle.textContent = "あなたへのおすすめ";
       recGrid.innerHTML = Utils.emptyState("まだ楽曲がありません。", "新しい音楽が投稿されると、ここに表示されます。");
@@ -763,8 +782,8 @@ const App = {
   renderNewReleases() {
     const grid = document.getElementById("newReleasesGrid");
     if (!grid) return;
-    if (!Store.state.tracks.length) { grid.innerHTML = Utils.emptyState("まだ楽曲がありません。", "新着の楽曲が投稿されると、ここに表示されます。", "spark"); return; }
-    const sorted = Store.state.tracks.map((t, idx) => ({ t, idx })).sort((a, b) => (b.t.createdAt || 0) - (a.t.createdAt || 0));
+    if (!Store.visibleTracks().length) { grid.innerHTML = Utils.emptyState("まだ楽曲がありません。", "新着の楽曲が投稿されると、ここに表示されます。", "spark"); return; }
+    const sorted = Store.state.tracks.map((t, idx) => ({ t, idx })).filter(({ t }) => Store.isSingle(t)).sort((a, b) => (b.t.createdAt || 0) - (a.t.createdAt || 0));
     grid.innerHTML = sorted.map(({ t, idx }) => this.trackCardHtml(t, idx)).join("");
   },
 
@@ -828,13 +847,6 @@ const App = {
     const allowed = window.AuthzPlugin ? AuthzPlugin.getPublishableArtists() : Store.state.artists;
     if (!sel) return;
     sel.innerHTML = allowed.map(a => `<option value="${Utils.esc(a.id)}">${Utils.esc(a.name)}</option>`).join("");
-    this.renderTrackAlbumOptions();
-  },
-
-  renderTrackAlbumOptions() {
-    const list = document.getElementById("trackAlbumOptions");
-    const artistId = document.getElementById("tArtistId")?.value;
-    if (list) list.innerHTML = Store.getAlbums(artistId).map(album => `<option value="${Utils.esc(album.name)}"></option>`).join("");
   },
 
   playTrackById(id) {
