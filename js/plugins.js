@@ -47,7 +47,7 @@ const TrackMenu = {
 };
 
 const SearchPlugin = {
-  filters: { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "" },
+  filters: { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "", type: "all" },
   init() {
     const sync = () => {
       this.filters.q = (document.getElementById("fQuery")?.value || "").trim().toLowerCase();
@@ -60,12 +60,16 @@ const SearchPlugin = {
       this.filters.albumId = "";
       this.applyFilters();
     };
+    document.querySelectorAll("[data-search-type]").forEach(button => button.addEventListener("click", () => {
+      this.filters.type = button.dataset.searchType;
+      this.applyFilters();
+    }));
     ["fQuery", "fGenre", "fBpmMin", "fBpmMax", "fSort"].forEach(id => {
       document.getElementById(id)?.addEventListener("input", sync);
       document.getElementById(id)?.addEventListener("change", sync);
     });
     document.getElementById("fClear")?.addEventListener("click", () => {
-      this.filters = { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "" };
+      this.filters = { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "", type: "all" };
       ["fQuery", "fBpmMin", "fBpmMax"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
       if (document.getElementById("fGenre")) document.getElementById("fGenre").value = "";
       if (document.getElementById("fSort")) document.getElementById("fSort").value = "newest";
@@ -73,7 +77,7 @@ const SearchPlugin = {
     });
   },
   setFilter(values) {
-    this.filters = { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "", ...values };
+    this.filters = { q: "", genre: "", bpmMin: "", bpmMax: "", sort: "newest", artistId: "", album: "", albumId: "", type: "all", ...values };
     for (const [id, value] of Object.entries({ fQuery: this.filters.q, fGenre: this.filters.genre, fBpmMin: "", fBpmMax: "", fSort: "newest" })) {
       const el = document.getElementById(id); if (el) el.value = value;
     }
@@ -83,9 +87,28 @@ const SearchPlugin = {
   filterByGenre(genre) { this.setFilter({ genre }); },
   filterByAlbum(album, artistId = "", albumId = "") { this.setFilter({ album, artistId, albumId }); },
   filterByQuery(q) { this.setFilter({ q: q.toLowerCase() }); },
+  matchesQuery(query, ...values) {
+    const normalize = value => String(value || "").normalize("NFKC").toLocaleLowerCase();
+    const normalized = normalize(query);
+    return !normalized || values.some(value => normalize(value).includes(normalized));
+  },
+  searchNameOrder(a, b, query) {
+    const normalize = value => String(value || "").normalize("NFKC").toLocaleLowerCase();
+    const term = normalize(query);
+    const aName = normalize(a.name), bName = normalize(b.name);
+    const aScore = aName === term ? 2 : (aName.startsWith(term) ? 1 : 0);
+    const bScore = bName === term ? 2 : (bName.startsWith(term) ? 1 : 0);
+    return bScore - aScore || aName.localeCompare(bName, "ja");
+  },
   applyFilters() {
     const grid = document.getElementById("searchGrid");
     if (!grid) return;
+    const type = this.filters.type || "all";
+    document.querySelectorAll("[data-search-type]").forEach(button => {
+      const active = button.dataset.searchType === type;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
     const genreSel = document.getElementById("fGenre");
     if (genreSel) {
       const cur = this.filters.genre;
@@ -93,9 +116,29 @@ const SearchPlugin = {
       genreSel.innerHTML = `<option value="">全ジャンル</option>` + genres.map(g => `<option value="${Utils.esc(g)}">${Utils.esc(g)}</option>`).join("");
       genreSel.value = genres.includes(cur) ? cur : "";
     }
-    const minB = this.filters.bpmMin === "" ? -Infinity : Number(this.filters.bpmMin);
-    const maxB = this.filters.bpmMax === "" ? Infinity : Number(this.filters.bpmMax);
+    const minB = !this.filters.bpmMin ? -Infinity : Number(this.filters.bpmMin);
+    const maxB = !this.filters.bpmMax ? Infinity : Number(this.filters.bpmMax);
+    const hasTrackFilters = Boolean(this.filters.genre || this.filters.bpmMin || this.filters.bpmMax || this.filters.artistId || this.filters.album || this.filters.albumId);
+    const query = String(this.filters.q || "").trim();
+    const showArtists = type === "artists" || (type === "all" && query && !hasTrackFilters);
+    const showAlbums = type === "albums" || (type === "all" && query && !hasTrackFilters);
+    const showTracks = type === "all" || type === "tracks";
+    ["fGenre", "fBpmMin", "fBpmMax", "fSort"].forEach(id => {
+      const control = document.getElementById(id);
+      if (control) control.disabled = type === "artists" || type === "albums";
+    });
+    const artistItems = showArtists ? Store.state.artists.filter(artist => this.matchesQuery(query, artist.name, artist.bio)).sort((a, b) => this.searchNameOrder(a, b, query)) : [];
+    const albumItems = showAlbums ? Store.getAlbums().filter(album => this.matchesQuery(query, album.name, album.description, Store.getArtist(album.artistId).name)).sort((a, b) => this.searchNameOrder(a, b, query)) : [];
+    const setGroup = (groupId, gridId, items, render) => {
+      const group = document.getElementById(groupId);
+      const target = document.getElementById(gridId);
+      if (group) group.classList.toggle("hidden", !items.length);
+      if (target) target.innerHTML = items.map(render).join("");
+    };
+    setGroup("searchArtistGroup", "searchArtistsGrid", artistItems, artist => App.artistCardHtml(artist));
+    setGroup("searchAlbumGroup", "searchAlbumsGrid", albumItems, album => App.albumCardHtml(album));
     const items = Store.state.tracks.map((track, origIndex) => ({ track, origIndex })).filter(({ track }) => {
+      if (!showTracks) return false;
       if (this.filters.artistId && track.artistId !== this.filters.artistId) return false;
       if (this.filters.genre && track.genre !== this.filters.genre) return false;
       if (this.filters.albumId && track.albumId !== this.filters.albumId) return false;
@@ -103,10 +146,7 @@ const SearchPlugin = {
       const bpm = Number(track.bpm);
       if (minB > -Infinity && (!bpm || bpm < minB)) return false;
       if (maxB < Infinity && (!bpm || bpm > maxB)) return false;
-      if (this.filters.q) {
-        const hay = `${track.title} ${track.album || ""} ${track.genre || ""} ${track.description || ""} ${track.lyrics || ""} ${Store.getArtist(track.artistId).name}`.toLowerCase();
-        if (!hay.includes(this.filters.q)) return false;
-      }
+      if (query && !this.matchesQuery(query, track.title, track.album, track.genre, track.description, track.lyrics, Store.getArtist(track.artistId).name, Store.state.albums.find(album => album.id === track.albumId)?.description)) return false;
       return true;
     });
     items.sort((a, b) => {
@@ -116,7 +156,16 @@ const SearchPlugin = {
       if (this.filters.sort === "title") return a.track.title.localeCompare(b.track.title, "ja");
       return (b.track.createdAt || 0) - (a.track.createdAt || 0);
     });
-    grid.innerHTML = items.length ? items.map(({ track, origIndex }) => App.trackCardHtml(track, origIndex)).join("") : Utils.emptyState("条件に合う楽曲がありません。", "キーワードやジャンルを変えて検索してみてください。", "search");
+    const trackHeading = document.getElementById("searchTrackHeading");
+    trackHeading?.classList.toggle("hidden", !items.length || (!artistItems.length && !albumItems.length));
+    if (items.length) grid.innerHTML = items.map(({ track, origIndex }) => App.trackCardHtml(track, origIndex)).join("");
+    else if (type === "tracks" || (type === "all" && !artistItems.length && !albumItems.length)) {
+      grid.innerHTML = Utils.emptyState(type === "tracks" ? "条件に合う楽曲がありません。" : (query && !hasTrackFilters ? "条件に合う楽曲・アルバム・アーティストがありません。" : "条件に合う楽曲がありません。"), "キーワードやジャンルを変えて検索してみてください。", "search");
+    } else if (type === "artists" && !artistItems.length) {
+      grid.innerHTML = Utils.emptyState("条件に合うアーティストがありません。", "キーワードを変えて検索してみてください。", "search");
+    } else if (type === "albums" && !albumItems.length) {
+      grid.innerHTML = Utils.emptyState("条件に合うアルバムがありません。", "キーワードを変えて検索してみてください。", "search");
+    } else grid.innerHTML = "";
   }
 };
 window.SearchPlugin = SearchPlugin;

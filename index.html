@@ -91,7 +91,7 @@
         <div class="page-header">
           <div>
             <h2 class="page-title">ホーム</h2>
-            <p class="page-sub">再生傾向に基づくおすすめと、人気の楽曲。</p>
+            <p class="page-sub">再生傾向に基づくおすすめの楽曲・アルバム・アーティストと、人気の楽曲。</p>
           </div>
           <button class="btn hidden" id="btnHeaderUpload">＋ 楽曲を投稿</button>
         </div>
@@ -104,6 +104,12 @@
 
         <div class="section-title section-heading"><div><span class="section-kicker">TRENDING</span>人気の楽曲</div></div>
         <div class="grid-cards" id="homePopularGrid"></div>
+
+        <div class="section-title section-heading"><div><span class="section-kicker">ALBUMS FOR YOU</span>おすすめアルバム</div></div>
+        <div class="grid-cards" id="homeAlbumGrid"></div>
+
+        <div class="section-title section-heading"><div><span class="section-kicker">ARTISTS FOR YOU</span>おすすめアーティスト</div></div>
+        <div class="grid-cards" id="homeArtistGrid"></div>
       </section>
 
       <!-- 2. 新着 -->
@@ -145,11 +151,11 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">検索</h1>
-            <p class="page-sub">曲名・アーティスト・ジャンル・BPM・歌詞から全体検索</p>
+            <p class="page-sub">楽曲・アルバム・アーティストを検索。曲名・歌詞・ジャンル・BPMも使えます。</p>
           </div>
         </div>
         <div id="searchFilterBar" class="search-filters">
-          <div class="search-input"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg><input type="search" id="fQuery" placeholder="曲名・説明・歌詞・アーティストで検索" aria-label="曲名・説明・歌詞・アーティストで検索" /></div>
+          <div class="search-input"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg><input type="search" id="fQuery" placeholder="楽曲・アルバム・アーティストを検索" aria-label="楽曲・アルバム・アーティストを検索" /></div>
           <select id="fGenre" aria-label="ジャンル"><option value="">全ジャンル</option></select>
           <input type="number" id="fBpmMin" placeholder="BPM下限" aria-label="BPM下限" />
           <input type="number" id="fBpmMax" placeholder="BPM上限" aria-label="BPM上限" />
@@ -162,7 +168,17 @@
           </select>
           <button type="button" class="btn btn-sm btn-ghost" id="fClear">リセット</button>
         </div>
-        <div class="grid-cards" id="searchGrid"></div>
+        <div class="lib-cats search-types" id="searchTypes" aria-label="検索対象">
+          <button type="button" class="lib-cat-btn active" data-search-type="all" aria-pressed="true">すべて</button>
+          <button type="button" class="lib-cat-btn" data-search-type="tracks" aria-pressed="false">楽曲</button>
+          <button type="button" class="lib-cat-btn" data-search-type="albums" aria-pressed="false">アルバム</button>
+          <button type="button" class="lib-cat-btn" data-search-type="artists" aria-pressed="false">アーティスト</button>
+        </div>
+        <div id="searchResults" aria-live="polite">
+          <div id="searchArtistGroup" class="search-result-group hidden"><h2 class="section-title">アーティスト</h2><div class="grid-cards" id="searchArtistsGrid"></div></div>
+          <div id="searchAlbumGroup" class="search-result-group hidden"><h2 class="section-title">アルバム</h2><div class="grid-cards" id="searchAlbumsGrid"></div></div>
+          <h2 id="searchTrackHeading" class="section-title hidden">楽曲</h2><div class="grid-cards" id="searchGrid"></div>
+        </div>
       </section>
 
       <!-- 再生中・歌詞 -->

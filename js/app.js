@@ -120,7 +120,7 @@ const App = {
     if (current && current.id !== "view-albumDetail") this.albumPrevView = current.id.replace("view-", "");
     this.detailAlbum = { id: album.id, artistId: album.artistId, name: album.name };
     if (window.SearchPlugin) {
-      SearchPlugin.filters = { ...SearchPlugin.filters, album: album.name, artistId: album.artistId, albumId: album.id || "" };
+      SearchPlugin.filters = { ...SearchPlugin.filters, album: album.name, artistId: album.artistId, albumId: album.id || "", type: "tracks" };
     }
     this.navigate("albumDetail");
   },
@@ -130,6 +130,14 @@ const App = {
     return `<div class="track-card" data-action="album" data-album="${Utils.esc(album.name)}" data-album-id="${Utils.esc(album.id || "")}" data-artist-id="${Utils.esc(album.artistId)}" role="button" tabindex="0">
       <div class="cover-wrap">${album.coverUrl ? `<img src="${Utils.esc(album.coverUrl)}" alt="">` : track ? this.coverImgHtml(track, "Album") : "Album"}</div>
       <div class="card-title">${Utils.esc(album.name)}</div><div class="card-meta">${Utils.esc(Store.getArtist(album.artistId).name)} · ${Store.albumTrackList(album).length} 曲</div>
+    </div>`;
+  },
+
+  artistCardHtml(artist) {
+    return `<div class="artist-card" data-action="artist" data-artist-id="${Utils.esc(artist.id)}" role="button" tabindex="0">
+      <div class="cover-wrap">${artist.photoUrl ? `<img src="${Utils.esc(artist.photoUrl)}" alt="" onerror="this.parentElement.textContent='No Photo'">` : "No Photo"}</div>
+      <div class="card-title" style="text-align:center;">${Utils.esc(artist.name)}</div>
+      <div class="card-meta" style="text-align:center;">${Utils.esc(artist.bio || "")}</div>
     </div>`;
   },
 
@@ -706,10 +714,21 @@ const App = {
     const recGrid = document.getElementById("homeRecGrid");
     const popGrid = document.getElementById("homePopularGrid");
     const recTitle = document.getElementById("recTitle");
+    const albums = document.getElementById("homeAlbumGrid");
+    const artists = document.getElementById("homeArtistGrid");
+    if (albums) {
+      const recommended = Store.recommendedAlbums();
+      albums.innerHTML = recommended.length ? recommended.map(album => this.albumCardHtml(album)).join("") : Utils.emptyState("おすすめのアルバムはまだありません。", "公開されたアルバムがここに表示されます。");
+    }
+    if (artists) {
+      const recommended = Store.recommendedArtists();
+      artists.innerHTML = recommended.length ? recommended.map(artist => this.artistCardHtml(artist)).join("") : Utils.emptyState("おすすめのアーティストはまだいません。", "新しいアーティストがここに表示されます。");
+    }
     if (!recGrid || !popGrid) return;
 
     const tracks = Store.state.tracks;
     if (!tracks.length) {
+      if (recTitle) recTitle.textContent = "あなたへのおすすめ";
       recGrid.innerHTML = Utils.emptyState("まだ楽曲がありません。", "新しい音楽が投稿されると、ここに表示されます。");
       popGrid.innerHTML = Utils.emptyState("人気の楽曲はこれから。", "再生された楽曲がここに集まります。", "spark");
       return;
@@ -777,13 +796,7 @@ const App = {
     }
     if (cat === "artists") {
       if (!Store.state.artists.length) { box.innerHTML = `<div class="empty">承認済みのアーティストはまだありません。</div>`; return; }
-      box.innerHTML = `<div class="grid-cards">${Store.state.artists.map(a => `
-        <div class="artist-card" data-action="artist" data-artist-id="${Utils.esc(a.id)}" role="button" tabindex="0">
-          <div class="cover-wrap">${a.photoUrl ? `<img src="${Utils.esc(a.photoUrl)}" alt="" onerror="this.parentElement.textContent='No Photo'">` : "No Photo"}</div>
-          <div class="card-title" style="text-align:center;">${Utils.esc(a.name)}</div>
-          <div class="card-meta" style="text-align:center;">${Utils.esc(a.bio || "")}</div>
-        </div>
-      `).join("")}</div>`;
+      box.innerHTML = `<div class="grid-cards">${Store.state.artists.map(artist => this.artistCardHtml(artist)).join("")}</div>`;
       return;
     }
     if (cat === "albums") {

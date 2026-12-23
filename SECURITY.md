@@ -36,4 +36,5 @@
 - ブラウザーの回帰テスト: `tests/browser-tests.js`
 - Google ログインフローの回帰テスト: `node tests/auth-flow.test.cjs`
 - ライブラリ同期・アルバムの回帰テスト: `node tests/library-albums.test.cjs`
+- ホームおすすめ・検索の回帰テスト: `node tests/discovery.test.cjs`
 - Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。

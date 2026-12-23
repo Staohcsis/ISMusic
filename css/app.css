@@ -515,6 +515,9 @@ input[type="range"] {
 .search-input input { width: 100%; padding-left: 38px; }
 .search-filters select { min-width: 140px; }
 .search-filters input[type="number"] { width: 105px; }
+.search-types { margin-bottom: 18px; }
+.search-result-group { margin-bottom: 24px; }
+.search-result-group .section-title, #searchTrackHeading { margin: 0 0 12px; }
 .now-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .now-heading .eyebrow { color: var(--text-sub); }
 .now-art { background: radial-gradient(circle at 30% 20%, #3b2633, #1b1923 65%); }

@@ -214,6 +214,32 @@ const Store = {
   getArtist(id) {
     return this.state.artists.find(a => a.id === id) || { name: "Unknown Artist", bio: "", photoUrl: "", ownerId: "" };
   },
+  recommendationScore(track) {
+    return (this.getPersonalPlayCount(track.id) || 0) * 4
+      + (this.state.genreCounts[track.genre] || 0) * 2
+      + (this.isInLibrary(track.id) ? 5 : 0)
+      + (Number(track.playCount) || 0);
+  },
+  rankedRecommendations(items, limit) {
+    return Utils.shuffle(items).sort((a, b) => b.score - a.score || b.date - a.date || String(a.name || "").localeCompare(String(b.name || ""), "ja"))
+      .slice(0, limit).map(item => item.value);
+  },
+  recommendedAlbums(limit = 6) {
+    return this.rankedRecommendations(this.getAlbums().filter(album => album.name !== "Single" && album.count > 0).map(album => {
+      const tracks = this.albumTrackList(album);
+      const scores = tracks.map(track => this.recommendationScore(track));
+      return { value: album, name: album.name, score: Math.max(...scores) + scores.reduce((total, score) => total + score, 0) * 0.15,
+        date: Math.max(album.createdAt || 0, ...tracks.map(track => track.createdAt || 0)) };
+    }), limit);
+  },
+  recommendedArtists(limit = 6) {
+    return this.rankedRecommendations(this.state.artists.map(artist => {
+      const tracks = this.state.tracks.filter(track => track.artistId === artist.id);
+      const scores = tracks.map(track => this.recommendationScore(track));
+      return { value: artist, name: artist.name, score: (tracks.length ? 1 : 0) + Math.max(0, ...scores) + scores.reduce((total, score) => total + score, 0) * 0.15,
+        date: Math.max(artist.createdAt || 0, ...tracks.map(track => track.createdAt || 0)) };
+    }), limit);
+  },
   getAlbums(artistId = "") {
     const albums = new Map();
     this.state.albums.filter(album => !artistId || album.artistId === artistId).forEach(album => {
