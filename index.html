@@ -98,18 +98,23 @@
 
         <div class="section-title section-heading">
           <div><span class="section-kicker">FOR YOU</span><span id="recTitle">あなたへのおすすめ</span></div>
-          <button type="button" class="btn btn-sm btn-ghost" id="btnShuffleRec"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>シャッフル</button>
+          <div class="home-section-actions"><button type="button" class="btn btn-sm btn-ghost hidden" id="homeRecMore" data-action="home-more" data-home-kind="recommended">もっと見る</button><button type="button" class="btn btn-sm btn-ghost" id="btnShuffleRec"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>シャッフル</button></div>
         </div>
-        <div class="grid-cards" id="homeRecGrid"></div>
+        <div class="grid-cards home-row" id="homeRecGrid" tabindex="0" aria-label="おすすめの楽曲"></div>
 
-        <div class="section-title section-heading"><div><span class="section-kicker">TRENDING</span>人気の楽曲</div></div>
-        <div class="grid-cards" id="homePopularGrid"></div>
+        <div class="section-title section-heading"><div><span class="section-kicker">TRENDING</span>人気の楽曲</div><button type="button" class="btn btn-sm btn-ghost hidden" id="homePopularMore" data-action="home-more" data-home-kind="popular">もっと見る</button></div>
+        <div class="grid-cards home-row" id="homePopularGrid" tabindex="0" aria-label="人気の楽曲"></div>
 
-        <div class="section-title section-heading"><div><span class="section-kicker">ALBUMS FOR YOU</span>おすすめアルバム</div></div>
-        <div class="grid-cards" id="homeAlbumGrid"></div>
+        <div class="section-title section-heading"><div><span class="section-kicker">ALBUMS FOR YOU</span>おすすめアルバム</div><button type="button" class="btn btn-sm btn-ghost hidden" id="homeAlbumMore" data-action="home-more" data-home-kind="albums">もっと見る</button></div>
+        <div class="grid-cards home-row" id="homeAlbumGrid" tabindex="0" aria-label="おすすめアルバム"></div>
 
-        <div class="section-title section-heading"><div><span class="section-kicker">ARTISTS FOR YOU</span>おすすめアーティスト</div></div>
-        <div class="grid-cards" id="homeArtistGrid"></div>
+        <div class="section-title section-heading"><div><span class="section-kicker">ARTISTS FOR YOU</span>おすすめアーティスト</div><button type="button" class="btn btn-sm btn-ghost hidden" id="homeArtistMore" data-action="home-more" data-home-kind="artists">もっと見る</button></div>
+        <div class="grid-cards home-row" id="homeArtistGrid" tabindex="0" aria-label="おすすめアーティスト"></div>
+      </section>
+
+      <section id="view-homeMore" class="hidden">
+        <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" data-action="navigate" data-view="home">← ホームへ戻る</button><h1 class="page-title" id="homeMoreTitle">もっと見る</h1></div>
+        <div class="grid-cards" id="homeMoreGrid"></div>
       </section>
 
       <!-- 2. 新着 -->
@@ -117,8 +122,13 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">新着</h1>
-            <p class="page-sub">新しく追加された楽曲。ライブラリに登録しなくてもダウンロードして再生できます</p>
+            <p class="page-sub">新しく追加されたシングルとアルバム。ライブラリに登録しなくてもダウンロードして再生できます。</p>
           </div>
+        </div>
+        <div class="lib-cats search-types" aria-label="新着の種類">
+          <button type="button" class="lib-cat-btn active" data-new-release-type="all" aria-pressed="true">すべて</button>
+          <button type="button" class="lib-cat-btn" data-new-release-type="singles" aria-pressed="false">シングルのみ</button>
+          <button type="button" class="lib-cat-btn" data-new-release-type="albums" aria-pressed="false">アルバムのみ</button>
         </div>
         <div class="grid-cards" id="newReleasesGrid"></div>
       </section>
@@ -212,6 +222,7 @@
         <div class="track-detail"><div class="detail-cover" id="detailCover">No Cover</div><div class="detail-info"><h1 id="detailTitle">楽曲詳細</h1><p><button type="button" class="text-action" id="detailArtist">—</button></p><div id="detailBadges"></div><p id="detailDesc"></p><div class="detail-actions"><button type="button" class="btn" id="detailPlay"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailLibrary" aria-label="ライブラリに追加"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailDownload" aria-label="ダウンロード"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg></button></div></div></div>
         <div class="detail-actions hidden" id="detailAlbums" aria-label="収録アルバム"></div>
         <div class="album-track-list" id="detailTracks" aria-label="収録曲"></div>
+        <p class="release-date" id="trackReleaseDate">公開日：不明</p>
       </section>
 
       <section id="view-artistDetail" class="hidden">
@@ -223,8 +234,9 @@
 
       <section id="view-albumDetail" class="hidden">
         <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseAlbumDetail">← 戻る</button><span class="eyebrow">ALBUM</span></div>
-        <div class="track-detail"><div class="detail-cover" id="albumDetailCover">No Cover</div><div class="detail-info"><h1 id="albumDetailName">アルバム</h1><p><button type="button" class="text-action" id="albumDetailArtist">—</button></p><p id="albumDetailDescription"></p><div class="detail-actions"><button type="button" class="btn hidden" id="btnAlbumEdit">アルバムを編集</button><button type="button" class="btn btn-danger hidden" id="btnAlbumDelete">削除</button></div></div></div>
+        <div class="track-detail"><div class="detail-cover" id="albumDetailCover">No Cover</div><div class="detail-info"><h1 id="albumDetailName">アルバム</h1><p><button type="button" class="text-action" id="albumDetailArtist">—</button></p><p id="albumDetailDescription"></p><div class="detail-actions"><button type="button" class="btn" id="btnAlbumPlay" disabled><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn hidden" id="btnAlbumEdit">アルバムを編集</button><button type="button" class="btn btn-danger hidden" id="btnAlbumDelete">削除</button></div></div></div>
         <div class="section-title section-heading"><div><span class="section-kicker">TRACKS</span>収録曲</div></div><div class="album-track-list" id="albumDetailTracks"></div>
+        <p class="release-date" id="albumReleaseDate">公開日：不明</p>
       </section>
 
       <section id="view-editAlbum" class="hidden">
@@ -262,7 +274,7 @@
           <button type="button" class="btn btn-ghost" data-repeat-choice="off">1回再生</button><button type="button" class="btn btn-ghost" data-repeat-choice="all">全曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="one">1曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="single">1曲だけ</button>
         </div></div>
         <div class="form-card account-settings"><button type="button" class="btn btn-ghost" id="btnAccountLogout">ログアウト</button></div>
-        <div class="form-card account-settings"><h2>このアプリについて</h2><p>ISMusic — Music Library</p><p class="hint">お気に入りの音楽を見つけて、聴いて、持ち歩ける音楽ライブラリです。</p><p class="hint">バージョン: <span id="appVersion">1.1.0</span></p></div>
+        <div class="form-card account-settings"><h2>このアプリについて</h2><p>ISMusic — Music Library</p><p class="hint">お気に入りの音楽を見つけて、聴いて、持ち歩ける音楽ライブラリです。</p><p class="hint">バージョン: <span id="appVersion">1.2.0</span></p></div>
         <div class="form-card danger-zone" id="deleteAccountZone">
           <strong>アカウント削除（危険）</strong><p class="hint">アーティスト情報・投稿楽曲・サーバー上のデータが削除されます。この操作は取り消せません。</p>
           <div style="display:flex;justify-content:flex-end;"><button type="button" class="btn btn-danger" id="btnDeleteAccount">アカウントを削除する</button></div>
@@ -351,6 +363,7 @@
             <h1 class="page-title" id="artistPageTitle">アーティスト登録申請</h1>
             <p class="page-sub" id="artistPageSub">1アカウントにつき1アーティストまで登録できます</p>
           </div>
+          <button type="button" class="btn btn-sm btn-ghost hidden" id="btnViewMyArtist" data-action="artist">アーティストページを見る</button>
         </div>
 
         <div class="form-card hidden" id="pendingRequestCard">

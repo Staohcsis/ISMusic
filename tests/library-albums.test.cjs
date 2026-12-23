@@ -198,10 +198,19 @@ test("legacy album data is used only until album references are saved", () => {
   a.Store.state.tracks = [track("one", { albumId: "old", album: "Old" }), track("two", { album: "Old" })];
   a.Store.state.albums = [{ id: "old", artistId: "artist", name: "Old" }];
   assert.deepEqual(a.Store.albumTrackList(a.Store.state.albums[0]).map(item => item.id), ["one", "two"]);
-  assert.equal(a.Store.isSingle(a.Store.state.tracks[0]), false);
+  assert.equal(a.Store.isSingle(a.Store.state.tracks[0]), true);
   a.Store.state.albums[0].trackIds = ["two"];
   assert.deepEqual(a.Store.albumTrackList(a.Store.state.albums[0]).map(item => item.id), ["two"]);
   assert.equal(a.Store.isSingle(a.Store.state.tracks[0]), true);
+});
+
+test("single release defaults on for old album-linked tracks and explicit false stays album-only", () => {
+  const a = setup();
+  a.Store.state.albums = [{ id: "old", artistId: "artist", name: "Old", trackIds: ["one"] }];
+  a.Store.state.tracks = [track("one", { albumId: "old", album: "Old" }), track("two", { singleRelease: false })];
+  assert.equal(a.Store.isSingle(a.Store.state.tracks[0]), true);
+  assert.equal(a.Store.isSingle(a.Store.state.tracks[1]), false);
+  assert.deepEqual(a.Store.visibleTracks().map(item => item.id), ["one"]);
 });
 
 test("track editor exposes single release as a checked-by-default option", () => {
@@ -209,6 +218,32 @@ test("track editor exposes single release as a checked-by-default option", () =>
   assert.match(html, /<input type="checkbox" id="tSingleRelease" checked>/);
   assert.match(html, /Singleを配信する/);
   assert.doesNotMatch(html, /id="tAlbum"/);
+});
+
+test("artist editing links to the public page only when an artist exists", async () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.match(html, /id="btnViewMyArtist" data-action="artist"/);
+  const elements = new Map(), calls = [];
+  const get = id => {
+    if (!elements.has(id)) {
+      const classes = new Set();
+      elements.set(id, { value: "", textContent: "", dataset: {}, classList: { add: value => classes.add(value), remove: value => classes.delete(value), toggle: (value, force) => force ? classes.add(value) : classes.delete(value), contains: value => classes.has(value) } });
+    }
+    return elements.get(id);
+  };
+  const context = vm.createContext({ document: { getElementById: get }, App: { hooks: { onInit: [] }, navigate: view => calls.push(view) }, AuthzPlugin: { getMyPrimaryArtist: () => artist, isAdmin: () => false } });
+  context.window = context;
+  vm.runInContext(load("upload.js"), context);
+  const plugin = vm.runInContext("EditAndStampPlugin", context);
+  plugin.showArtistPhoto = () => {};
+  await plugin.openMyArtistOrRequest();
+  assert.equal(get("btnViewMyArtist").classList.contains("hidden"), false);
+  assert.equal(get("btnViewMyArtist").dataset.artistId, "artist");
+  context.AuthzPlugin.getMyPrimaryArtist = () => null;
+  context.FirebaseSyncPlugin = { getMyPendingRequest: async () => ({ id: "pending", name: "Pending" }) };
+  await plugin.openMyArtistOrRequest();
+  assert.equal(get("btnViewMyArtist").classList.contains("hidden"), true);
+  assert.equal(get("btnViewMyArtist").dataset.artistId, undefined);
 });
 
 test("album creation is unavailable to listeners and same-artist names cannot duplicate", async () => {
@@ -236,8 +271,8 @@ test("artist detail shows bio, albums and tracks and hides creator actions for l
     return elements.get(id);
   };
   const Store = { state: { artists: [{ ...artist, bio: "Artist bio" }], tracks: [track("one")] },
-    getArtist: () => artist, getAlbums: () => [{ id: "album", artistId: "artist", name: "Debut" }], albumTrackList: () => [track("one")], isInLibrary: () => false, getPlayCount: () => 0, isSingle: () => true, trackLabel: () => "Single" };
-  const context = vm.createContext({ document: { getElementById: get, querySelector: () => null }, Store, Utils: { esc: value => String(value ?? ""), emptyState: text => text }, StorageEngine: { savedIds: new Set(), syncingIds: new Set() }, AuthzPlugin: { canEditArtist: () => false }, ISMusicConfig: { driveAccess: "public" } });
+    getArtist: () => artist, getAlbums: () => [{ id: "album", artistId: "artist", name: "Debut" }], albumTrackList: () => [track("one")], isInLibrary: () => false, getPlayCount: () => 0, isSingle: () => true, trackLabel: () => "Single", releaseDate: () => null };
+  const context = vm.createContext({ document: { getElementById: get, querySelector: () => null }, Store, Utils: { esc: value => String(value ?? ""), emptyState: text => text, releaseDateHtml: () => "" }, StorageEngine: { savedIds: new Set(), syncingIds: new Set() }, AuthzPlugin: { canEditArtist: () => false }, ISMusicConfig: { driveAccess: "public" } });
   context.window = context;
   vm.runInContext(load("app.js"), context);
   const App = vm.runInContext("App", context);

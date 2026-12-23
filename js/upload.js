@@ -230,6 +230,10 @@ const EditAndStampPlugin = {
     const form = document.getElementById("artistForm");
     const title = document.getElementById("artistPageTitle");
     const sub = document.getElementById("artistPageSub");
+    const link = document.getElementById("btnViewMyArtist");
+    link?.classList.toggle("hidden", !myArtist);
+    if (link && myArtist) link.dataset.artistId = myArtist.id;
+    if (link && !myArtist) delete link.dataset.artistId;
 
     if (myArtist) {
       this.editingArtistId = myArtist.id;

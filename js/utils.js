@@ -39,6 +39,27 @@ const Utils = {
     if (!Number.isFinite(sec) || sec < 0) return "0:00";
     return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
   },
+  releaseDate(value) {
+    if (value && typeof value.getTime === "function") return Number.isNaN(value.getTime()) || value.getTime() === 0 ? null : value;
+    if (value && typeof value.toMillis === "function") value = value.toMillis();
+    else if (value && typeof value.seconds === "number") value = value.seconds * 1000;
+    else if (typeof value === "string" && /^\d+$/.test(value)) value = Number(value);
+    if (typeof value !== "number" && (typeof value !== "string" || !value)) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) || date.getTime() === 0 ? null : date;
+  },
+  releaseDateParts(value) {
+    const date = this.releaseDate(value);
+    if (!date) return null;
+    const parts = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+    return Object.fromEntries(parts.filter(part => part.type !== "literal").map(part => [part.type, part.value]));
+  },
+  releaseDateHtml(value, yearOnly = false) {
+    const parts = this.releaseDateParts(value);
+    if (!parts) return "";
+    const label = yearOnly ? parts.year : `${parts.year}年${Number(parts.month)}月${Number(parts.day)}日`;
+    return `<time datetime="${parts.year}-${parts.month}-${parts.day}">${label}</time>`;
+  },
   fmtBytes(bytes = 0) {
     if (!bytes) return "0 B";
     const u = ["B", "KB", "MB", "GB"];

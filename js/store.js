@@ -214,18 +214,20 @@ const Store = {
   getArtist(id) {
     return this.state.artists.find(a => a.id === id) || { name: "Unknown Artist", bio: "", photoUrl: "", ownerId: "" };
   },
+  releaseDate(item, album = false) {
+    if (!item) return null;
+    const date = Utils.releaseDate(item.createdAt) || Utils.releaseDate(item.updatedAt);
+    if (date || !album) return date;
+    const dates = this.albumTrackList(item).map(track => this.releaseDate(track)).filter(Boolean).sort((a, b) => a - b);
+    return dates[0] || null;
+  },
   isSingle(track) {
     if (typeof track?.singleRelease === "boolean") return track.singleRelease;
-    if (!track) return false;
-    if (track.albumId) {
-      const album = this.state.albums.find(item => item.id === track.albumId);
-      return !album || (Array.isArray(album.trackIds) && !album.trackIds.includes(track.id));
-    }
-    return !track.albumId;
+    return Boolean(track);
   },
   trackLabel(track) {
     if (track?.singleRelease === false) return "アルバム収録";
-    if (track?.singleRelease === true || !track?.album || track.album === "Single") return "Single";
+    if (track?.singleRelease === true || track?.albumId || !track?.album || track.album === "Single") return "Single";
     if (track?.album && track.album !== "Single" && !track.albumId) return track.album;
     return "アルバム収録";
   },
@@ -242,6 +244,19 @@ const Store = {
     }
     if (album.name === "Single") return track.singleRelease === true || (track.singleRelease !== false && !track.albumId && (!track.album || track.album === "Single"));
     return !track.albumId && track.album === album.name;
+  },
+  newReleases(type = "all") {
+    const items = [];
+    if (type !== "albums") {
+      this.visibleTracks().forEach(track => items.push({ kind: "track", item: track, date: track.createdAt || track.updatedAt || 0 }));
+    }
+    if (type !== "singles") {
+      this.getAlbums().filter(album => album.name !== "Single").forEach(album => {
+        const date = album.createdAt || album.updatedAt || Math.max(0, ...this.albumTrackList(album).map(track => track.createdAt || track.updatedAt || 0));
+        items.push({ kind: "album", item: album, date });
+      });
+    }
+    return items.sort((a, b) => b.date - a.date);
   },
   recommendationScore(track) {
     return (this.getPersonalPlayCount(track.id) || 0) * 4
