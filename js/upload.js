@@ -398,6 +398,7 @@ const EditAndStampPlugin = {
         uidFolderId: artist.uidFolderId || "",
         artistFolderId: artist.artistFolderId || "",
         folderId: artist.driveFolderId || "",
+        artistId: artist.id || "",
         artistName: artist.name,
         trackId,
         title,
@@ -500,6 +501,7 @@ const EditAndStampPlugin = {
         trackFolderId: result.trackFolderId || "",
         musicFolderId: result.musicFolderId || "",
         folderId: artist.driveFolderId || "",
+        artistId: artist.id || "",
         artistName: artist.name,
         trackId,
         title,
@@ -534,7 +536,7 @@ const EditAndStampPlugin = {
     const result = await Utils.fetchJson(DRIVE_UPLOAD_WEBHOOK_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "deleteTrackFolder", idToken, ownerUid: track.ownerId || Store.state.currentUser?.uid || "", ...ids, origin: window.location.origin })
+      body: JSON.stringify({ action: "deleteTrackFolder", idToken, ownerUid: track.ownerId || Store.state.currentUser?.uid || "", trackId: track.id, ...ids, origin: window.location.origin })
     });
     if (typeof result.trashedCount !== "number" || result.trashedCount < Object.keys(ids).length) {
       throw new Error("サーバーで古いファイルをすべて削除できませんでした。");
@@ -750,6 +752,7 @@ const EditAndStampPlugin = {
               action: "deleteTrackFolder",
               idToken,
               ownerUid: track.ownerId || myUid,
+              trackId: track.id,
               trackFolderId: track.trackFolderId || "",
               driveFileId: track.driveFileId || "",
               coverFileId: track.coverFileId || "",

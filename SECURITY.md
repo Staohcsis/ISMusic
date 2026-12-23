@@ -30,9 +30,11 @@
 - 現在の `ISMusicConfig.driveAccess` は `public` です。画面上のログイン必須設定では、公開 Drive ファイルを保護できません。公開してよい音源・画像だけを公開し、親フォルダの権限も確認してください。
 - ログイン済みユーザー限定にする場合は、`driveAccess` を `authenticated` にし、`driveFetchProxyUrl` に HTTPS の取得プロキシを設定してください。プロキシURLは、末尾にURLエンコードしたファイルIDを連結できる形式にします。例: `https://example.com/media?fileId=`。このモードでは公開 Drive URL へフォールバックせず、設定済みプロキシにだけ `Authorization: Bearer <Firebase ID token>` を送ります。GAS の公開 Webhook をそのまま取得プロキシとして指定することはできません。プロキシは認証付きのファイル取得を実装する必要があります。
 - GAS Webhook は URL の公開だけで操作できないようにし、Firebase ID トークンの署名・有効期限・対象プロジェクトを検証してください。`ownerUid`、フォルダID、`origin` はクライアントから送られる値なので単独で信頼しないでください。操作対象の所有者と管理者権限をサーバー側で照合してください。
+- GAS の確認用本体は `コード.gs` です。デプロイする場合は Firebase ID トークンを使って Firestore の `admins/{uid}`、`approvedPublishers/{uid}`、必要時は `artists` を照合します。管理者は Firestore の `admins/{uid}` で管理し、GAS の `ADMIN_EMAIL` は Drive の所有者を共有先に重複追加しないためだけに使用します。GAS の `UrlFetchApp` は Firestore REST API へ HTTPS でアクセスするため、対象プロジェクトで Firestore API が有効であることを確認してください。既存の投稿者に承認ドキュメントがなくても、本人所有のアーティストがあれば投稿できます。
+- Drive のフォルダ・ファイルIDは、`ISMusic/<uid>/<artist>/Music/<trackId>/<title>/` 配下の対象に限定します。フォルダを指定した削除は曲のタイトルフォルダだけです。差し替え時の個別ファイル削除には `trackId` を送ります。既存データが別構造の場合は、先に構造と保存済みIDを確認してください。
 - アップロード時の `origin_not_allowed` は GAS 側の許可オリジン判定です。公開サイトは `https://staohcsis.github.io/ISMusic/`、ブラウザーが送るオリジンは末尾スラッシュなしの `https://staohcsis.github.io` です。GAS の許可リストをこの値で確認し、変更後は新しいバージョンをデプロイしてください。ローカルの `file://` / `null` は本番の許可リストに追加しないでください。ローカルHTTPで検証する場合だけ、使用する `http://localhost:4173` などを開発用に明示的に許可してください。
-- GAS 本体はこのリポジトリにはありません。取得プロキシや Webhook の実装・権限・デプロイは別途確認してください。
-- 音源・ジャケット・歌詞を差し替えた後は、Firestore に新しいIDを保存してから、既存の GAS `deleteTrackFolder` アクションへ古いファイルIDだけを送ってゴミ箱に移します。`trackFolderId` は送らず、曲フォルダ全体は削除しません。GAS の `tryTrashFile` が失敗を握りつぶす場合に備え、戻り値の `trashedCount` を確認します。
+- `コード.gs` は確認用のコピーです。本番 Webhook は別途 GAS にデプロイしてください。取得プロキシはこの本体には含まれません。
+- 音源・ジャケット・歌詞を差し替えた後は、Firestore に新しいIDを保存してから、既存の GAS `deleteTrackFolder` アクションへ古いファイルIDだけを送ってゴミ箱に移します。`trackId` を送り、`trackFolderId` は送らず、曲フォルダ全体は削除しません。GAS は対象外のIDや削除失敗をエラーにし、戻り値の `trashedCount` も確認します。
 
 ## 検証
 
@@ -41,4 +43,5 @@
 - ライブラリ同期・アルバムの回帰テスト: `node tests/library-albums.test.cjs`
 - ホームおすすめ・検索の回帰テスト: `node tests/discovery.test.cjs`
 - アカウント削除の回帰テスト: `node tests/account-deletion.test.cjs`
+- GAS 権限チェックの回帰テスト: `node tests/gas-permissions.test.cjs`（ネットワーク不要のモックテスト。実環境の認証・Drive操作は別途確認してください）
 - Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。
