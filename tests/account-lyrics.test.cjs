@@ -128,20 +128,84 @@ test("account artist button opens the same request and edit flow", () => {
   assert.match(html, /id="btnAccountArtist"/);
 });
 
-test("blank and timestamp-only lyric lines are ignored without affecting time indexes", () => {
+test("timestamped blanks are retained as interludes without changing lyric indexes", () => {
   const a = setup();
   const lines = a.Utils.parseLyrics(" \n01:12.0| \nintro\n04.5|\n05.0|  \n06.0|next");
-  assert.deepEqual(Array.from(lines, line => [line.time, line.text]), [[null, "intro"], [6, "next"]]);
+  assert.deepEqual(Array.from(lines, line => [line.time, line.text]), [[72, ""], [null, "intro"], [4.5, ""], [5, ""], [6, "next"]]);
   a.Store.state.parsedLyrics = [{ time: 0, text: "first" }, { time: 2, text: "  " }, { time: 4, text: "last" }];
   const app = vm.runInContext("App", a.context);
   app.renderLyrics();
   const html = a.get("lyricsContainer").innerHTML;
-  assert.doesNotMatch(html, /data-index="1"/);
+  assert.match(html, /lyric-interlude" data-idx="1" data-index="1" aria-hidden="true"/);
   assert.match(html, /data-index="2"/);
-  assert.equal((html.match(/class="lyric-line"/g) || []).length, 2);
+  assert.equal((html.match(/class="lyric-line/g) || []).length, 3);
   a.Store.state.parsedLyrics = [{ time: 2, text: "" }];
   app.renderLyrics();
   assert.match(a.get("lyricsContainer").innerHTML, /歌詞は登録されていません/);
+});
+
+test("untimed lyrics are plain text with preserved internal blank lines and no seek controls", () => {
+  const a = setup(), app = vm.runInContext("App", a.context);
+  const lines = a.Utils.parseLyrics("\nfirst <line>\n\nlast\n");
+  assert.deepEqual(Array.from(lines, line => line.text), ["first <line>", "", "last"]);
+  a.Store.state.parsedLyrics = lines;
+  app.renderLyrics();
+  const box = a.get("lyricsContainer");
+  assert.equal(box.classList.contains("lyrics-plain"), true);
+  assert.equal(box.classList.contains("lyrics-timed"), false);
+  assert.match(box.innerHTML, /first &lt;line&gt;\n\nlast/);
+  assert.doesNotMatch(box.innerHTML, /data-action|tabindex|lyric-interlude/);
+  a.get("audioEl").currentTime = 5;
+  app.onTimeUpdate();
+  assert.equal(app.activeLyricIndex, -1);
+});
+
+test("timed interludes clear the previous lyric and show dots only while active", () => {
+  const a = setup(), app = vm.runInContext("App", a.context);
+  a.Store.state.parsedLyrics = a.Utils.parseLyrics("00.0|first\n03.0|\n06.0|next");
+  app.renderLyrics();
+  const box = a.get("lyricsContainer");
+  assert.equal(box.classList.contains("lyrics-timed"), true);
+  assert.match(box.innerHTML, /・・・/);
+  assert.match(box.innerHTML, /間奏/);
+  const elements = [0, 1, 2].map(index => {
+    const classes = new Set(index === 1 ? ["lyric-interlude"] : []);
+    return { dataset: { index: String(index) }, classList: { contains: name => classes.has(name), toggle: (name, force) => force ? classes.add(name) : classes.delete(name) }, setAttribute(name, value) { this[name] = value; } };
+  });
+  a.context.document.querySelectorAll = () => elements;
+  app.scrollLyricIntoFocus = () => {};
+  a.get("audioEl").currentTime = 1;
+  app.onTimeUpdate();
+  assert.equal(elements[0].classList.contains("active"), true);
+  assert.equal(elements[1]["aria-hidden"], "true");
+  a.get("audioEl").currentTime = 4;
+  app.onTimeUpdate();
+  assert.equal(elements[0].classList.contains("active"), false);
+  assert.equal(elements[1].classList.contains("active"), true);
+  assert.equal(elements[1]["aria-hidden"], "false");
+  a.get("audioEl").currentTime = 7;
+  app.onTimeUpdate();
+  assert.equal(elements[1].classList.contains("active"), false);
+  assert.equal(elements[1]["aria-hidden"], "true");
+  assert.equal(elements[2].classList.contains("active"), true);
+});
+
+test("changing tracks or resetting playback resets lyric scroll to the top", async () => {
+  const a = await setupPlayer(true);
+  const box = a.get("lyricsContainer");
+  box.scrollTo = options => { box.scrollOptions = options; };
+  await a.app.playTrack(0);
+  box.scrollTop = 200;
+  box.scrollLeft = 20;
+  await a.app.playTrack(1);
+  assert.equal(box.scrollTop, 0);
+  assert.equal(box.scrollLeft, 0);
+  assert.equal(box.scrollOptions.behavior, "auto");
+  box.scrollTop = 120;
+  await a.app.playTrack(1);
+  assert.equal(box.scrollTop, 120);
+  a.app.resetPlayback();
+  assert.equal(box.scrollTop, 0);
 });
 
 test("lyrics default to hidden on mobile and visible on desktop without saving the defaults", async () => {

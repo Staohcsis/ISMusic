@@ -75,7 +75,15 @@ const Utils = {
     return a;
   },
   parseLyrics(raw = "") {
-    return String(raw || "").split("\n").map(line => this.parseLyricLine(line)).filter(line => line.text.trim());
+    const lines = String(raw || "").split("\n").map(line => this.parseLyricLine(line));
+    if (lines.some(line => Number.isFinite(line.time) && line.text.trim())) {
+      return lines.filter(line => line.text.trim() || Number.isFinite(line.time));
+    }
+    const plain = lines.filter(line => line.time === null);
+    let start = 0, end = plain.length;
+    while (start < end && !plain[start].text.trim()) start++;
+    while (end > start && !plain[end - 1].text.trim()) end--;
+    return plain.slice(start, end);
   },
   async fetchJson(url, options = {}) {
     if (!this.secureServiceUrl(url)) throw new Error("サービスURLはHTTPSで指定してください。");

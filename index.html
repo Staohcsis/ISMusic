@@ -116,7 +116,7 @@
       </section>
 
       <section id="view-homeMore" class="hidden">
-        <div class="page-header"><button type="button" class="btn btn-sm back-btn" data-action="navigate" data-view="home" aria-label="ホームへ戻る" title="ホームへ戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><h1 class="page-title" id="homeMoreTitle">もっと見る</h1></div>
+        <div class="page-header has-back"><button type="button" class="btn btn-sm back-btn" data-action="navigate" data-view="home" aria-label="ホームへ戻る" title="ホームへ戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><h1 class="page-title" id="homeMoreTitle">もっと見る</h1></div>
         <div class="grid-cards" id="homeMoreGrid"></div>
       </section>
 
@@ -197,7 +197,7 @@
 
       <!-- 再生中・歌詞 -->
       <section id="view-nowPlaying" class="hidden">
-        <div class="now-heading">
+        <div class="now-heading has-back">
           <button type="button" class="btn btn-sm back-btn" id="btnClosePlayer" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button>
           <span class="eyebrow">NOW PLAYING</span>
           <button type="button" class="sheet-handle" id="nowPlayingHandle" aria-label="再生画面を閉じる"></button>
@@ -222,7 +222,7 @@
       </section>
 
       <section id="view-trackDetail" class="hidden">
-        <div class="page-header"><button type="button" class="btn btn-sm back-btn" id="btnCloseTrackDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">TRACK DETAILS</span></div>
+        <div class="page-header has-back"><button type="button" class="btn btn-sm back-btn" id="btnCloseTrackDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">TRACK DETAILS</span></div>
         <div class="track-detail"><div class="detail-cover" id="detailCover">No Cover</div><div class="detail-info"><h1 id="detailTitle">楽曲詳細</h1><p><button type="button" class="text-action" id="detailArtist">—</button></p><div id="detailBadges"></div><p id="detailDesc"></p><div class="detail-actions"><button type="button" class="btn" id="detailPlay"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailLibrary" aria-label="ライブラリに追加"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailDownload" aria-label="ダウンロード"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg></button></div></div></div>
         <div class="detail-actions hidden" id="detailAlbums" aria-label="収録アルバム"></div>
         <div class="album-track-list" id="detailTracks" aria-label="収録曲"></div>
@@ -230,14 +230,14 @@
       </section>
 
       <section id="view-artistDetail" class="hidden">
-        <div class="page-header"><button type="button" class="btn btn-sm back-btn" id="btnCloseArtistDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">ARTIST</span></div>
+        <div class="page-header has-back"><button type="button" class="btn btn-sm back-btn" id="btnCloseArtistDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">ARTIST</span></div>
         <div class="track-detail"><div class="detail-cover artist-detail-cover" id="artistDetailCover">No Photo</div><div class="detail-info"><h1 id="artistDetailName">アーティスト</h1><p id="artistDetailBio"></p><div class="detail-actions"><button type="button" class="btn hidden" id="btnArtistCreateAlbum">＋ アルバムを作成</button><button type="button" class="btn btn-ghost hidden" id="btnArtistEdit">アーティスト編集</button></div></div></div>
         <div class="section-title section-heading"><div><span class="section-kicker">ALBUMS</span>アルバム</div></div><div class="grid-cards" id="artistDetailAlbums"></div>
         <div class="section-title section-heading"><div><span class="section-kicker">TRACKS</span>楽曲</div></div><div class="grid-cards" id="artistDetailTracks"></div>
       </section>
 
       <section id="view-albumDetail" class="hidden">
-        <div class="page-header"><button type="button" class="btn btn-sm back-btn" id="btnCloseAlbumDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">ALBUM</span></div>
+        <div class="page-header has-back"><button type="button" class="btn btn-sm back-btn" id="btnCloseAlbumDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">ALBUM</span></div>
         <div class="track-detail"><div class="detail-cover" id="albumDetailCover">No Cover</div><div class="detail-info"><h1 id="albumDetailName">アルバム</h1><p><button type="button" class="text-action" id="albumDetailArtist">—</button></p><p id="albumDetailDescription"></p><div class="detail-actions"><button type="button" class="btn" id="btnAlbumPlay" disabled><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn hidden" id="btnAlbumEdit">アルバムを編集</button><button type="button" class="btn btn-danger hidden" id="btnAlbumDelete">削除</button></div></div></div>
         <div class="section-title section-heading"><div><span class="section-kicker">TRACKS</span>収録曲</div></div><div class="album-track-list" id="albumDetailTracks"></div>
         <p class="release-date" id="albumReleaseDate">公開日：不明</p>
@@ -351,7 +351,7 @@
           </div>
 
           <div class="field">
-            <label for="tLyrics">歌詞（先頭に 00.0| を書くと再生位置に合わせて自動スクロール）</label>
+            <label for="tLyrics">歌詞（先頭に 00.0| を書くと再生位置に合わせて自動スクロール。空行にも時刻を付けると間奏を表示）</label>
             <textarea id="tLyrics" style="min-height:140px;" placeholder="00.0|イントロが鳴り響く&#10;04.5|夜の街を抜けて&#10;01:12.0|サビの歌詞"></textarea>
           </div>
 

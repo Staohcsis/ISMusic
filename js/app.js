@@ -986,7 +986,7 @@ const App = {
     if (cat === "genres") {
       if (this.libraryGenre !== null) {
         const tracks = libTracks.filter(({ t }) => (t.genre || "Other") === this.libraryGenre);
-        box.innerHTML = `<div class="section-heading"><button type="button" class="btn btn-sm back-btn" data-action="library-genres" aria-label="ジャンル一覧へ戻る" title="ジャンル一覧へ戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span>${Utils.esc(this.libraryGenre)}</span></div>${tracks.length ? `<div class="grid-cards">${tracks.map(({ t, idx }) => this.trackCardHtml(t, idx)).join("")}</div>` : `<div class="empty">このジャンルの登録済みの曲はありません。</div>`}`;
+        box.innerHTML = `<div class="section-heading has-back"><button type="button" class="btn btn-sm back-btn" data-action="library-genres" aria-label="ジャンル一覧へ戻る" title="ジャンル一覧へ戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span>${Utils.esc(this.libraryGenre)}</span></div>${tracks.length ? `<div class="grid-cards">${tracks.map(({ t, idx }) => this.trackCardHtml(t, idx)).join("")}</div>` : `<div class="empty">このジャンルの登録済みの曲はありません。</div>`}`;
         return;
       }
       const genres = new Map();
@@ -1029,6 +1029,7 @@ const App = {
     this.playCounted = false;
     Store.state.currentTrackIndex = -1;
     Store.state.parsedLyrics = [];
+    this.activeLyricIndex = -1;
     this.audio.pause();
     this.audio.removeAttribute("src");
     this.audio.load();
@@ -1050,7 +1051,7 @@ const App = {
     this.syncPlayerCover(null);
     this.updateMediaSession(null);
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "none";
-    this.renderLyrics();
+    this.renderLyrics({ resetScroll: true });
   },
 
   async playTrack(index, { keepQueue = false } = {}) {
@@ -1061,6 +1062,7 @@ const App = {
       return;
     }
     const request = ++this.playRequest;
+    const trackChanged = this.currentTrackId !== t.id;
     if (!keepQueue) this.queue = null;
     this.currentTrackId = t.id;
     this.preview = false;
@@ -1083,7 +1085,7 @@ const App = {
 
     Store.state.parsedLyrics = Utils.parseLyrics(t.lyrics);
     this.activeLyricIndex = -1;
-    this.renderLyrics();
+    this.renderLyrics({ resetScroll: trackChanged });
 
     let blob;
     try {
@@ -1146,15 +1148,33 @@ const App = {
     }
   },
 
-  renderLyrics() {
+  renderLyrics({ resetScroll = false } = {}) {
     const box = document.getElementById("lyricsContainer");
-    const lines = Store.state.parsedLyrics.filter(line => line.text?.trim());
-    if (!lines.length) { box.innerHTML = `<div class="empty">歌詞は登録されていません。</div>`; return; }
-    box.innerHTML = lines.map((l, i) => `
-      <div class="lyric-line" data-idx="${i}" data-action="lyric" data-index="${Store.state.parsedLyrics.indexOf(l)}" role="button" tabindex="0">
-        ${Utils.esc(l.text)}
-      </div>
-    `).join("");
+    const parsed = Store.state.parsedLyrics;
+    const timed = parsed.some(line => Number.isFinite(line.time) && line.text?.trim());
+    const lines = parsed.filter(line => line.text?.trim() || (timed && Number.isFinite(line.time)) || (!timed && line.time === null));
+    box.classList.toggle("lyrics-timed", timed);
+    box.classList.toggle("lyrics-plain", !timed);
+    if (!lines.some(line => line.text?.trim())) {
+      box.innerHTML = `<div class="empty">歌詞は登録されていません。</div>`;
+    } else if (!timed) {
+      box.innerHTML = `<div class="lyric-text">${Utils.esc(lines.map(line => line.text || "").join("\n"))}</div>`;
+    } else {
+      box.innerHTML = lines.map((line, i) => {
+        const index = parsed.indexOf(line);
+        if (!line.text?.trim()) return `<div class="lyric-line lyric-interlude" data-idx="${i}" data-index="${index}" aria-hidden="true"><span aria-hidden="true">・・・</span><span class="sr-only">間奏</span></div>`;
+        const seek = Number.isFinite(line.time) ? ` data-action="lyric" role="button" tabindex="0"` : "";
+        return `<div class="lyric-line" data-idx="${i}" data-index="${index}"${seek}>${Utils.esc(line.text)}</div>`;
+      }).join("");
+    }
+    if (resetScroll) {
+      const behavior = box.style.scrollBehavior;
+      box.style.scrollBehavior = "auto";
+      if (typeof box.scrollTo === "function") box.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      box.scrollTop = 0;
+      box.scrollLeft = 0;
+      box.style.scrollBehavior = behavior || "";
+    }
   },
   seekToLyric(idx) {
     const l = Store.state.parsedLyrics[idx];
@@ -1179,18 +1199,19 @@ const App = {
     document.getElementById("nowTimeCur").textContent = Utils.fmtTime(cur);
     this.updateMediaPosition();
     const lines = Store.state.parsedLyrics;
-    if (!lines.length) return;
+    if (!lines.some(line => Number.isFinite(line.time) && line.text?.trim())) return;
     let nextIdx = -1;
     let nextTime = -1;
     for (let i = 0; i < lines.length; i++) {
       const time = lines[i].time;
-      if (time !== null && cur >= time && time >= nextTime) { nextIdx = i; nextTime = time; }
+      if (Number.isFinite(time) && cur >= time && time >= nextTime) { nextIdx = i; nextTime = time; }
     }
     if (nextIdx !== this.activeLyricIndex) {
       this.activeLyricIndex = nextIdx;
       document.querySelectorAll("#lyricsContainer .lyric-line").forEach(el => {
         const active = Number(el.dataset.index) === nextIdx;
         el.classList.toggle("active", active);
+        if (el.classList.contains("lyric-interlude")) el.setAttribute("aria-hidden", String(!active));
         if (active) this.scrollLyricIntoFocus(el);
       });
     }

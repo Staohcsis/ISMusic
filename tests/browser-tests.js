@@ -90,7 +90,7 @@ window.runISMusicTests = async () => {
       assert(EditAndStampPlugin.lines[1].time === 4.5, "decimal parsing");
       const mixed = Utils.parseLyrics("intro\n04.5|seconds\n01:12.0|minute");
       assert(mixed[0].text === "intro" && mixed[1].time === 4.5, "untimed lyric order changed");
-      assert(Utils.parseLyrics(" \n01:12.0| \nintro\n04.5| \n04.8|  \n05.0|next").map(line => line.text).join(",") === "intro,next", "empty lyric lines were retained");
+      assert(Utils.parseLyrics(" \n01:12.0| \nintro\n04.5| \n04.8|  \n05.0|next").map(line => line.text).join(",") === ",intro,,,next", "timed interludes were lost");
     });
 
     await test("new selection wins async playback race", async () => {
@@ -1005,6 +1005,7 @@ window.runISMusicTests = async () => {
       section.classList.remove("hidden");
       try {
         const button = document.getElementById("btnCloseTrackDetail");
+        assert(getComputedStyle(button.parentElement).position === "sticky", "back button does not stay visible while scrolling");
         for (const value of ["black", "white", "aqua"]) {
           Preferences.theme = value; Preferences.applyTheme();
           const style = getComputedStyle(button), icon = button.querySelector("use");
