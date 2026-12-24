@@ -1,4 +1,4 @@
-const CACHE = "ismusic-shell-v3";
+const CACHE = "ismusic-shell-v5";
 const SHELL = [
   "./", "./index.html", "./css/app.css",
   "./js/config.js", "./js/store.js", "./js/utils.js", "./js/storage.js", "./js/app.js",
@@ -7,44 +7,38 @@ const SHELL = [
 ];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(path => new URL(path, self.registration.scope).href))).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(path => new Request(new URL(path, self.registration.scope).href, { cache: "no-cache" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("ismusic-shell-") && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
+async function fetchShell(request, key) {
+  const cache = await caches.open(CACHE);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(request, { cache: "no-cache", signal: controller.signal });
+    if (response.ok) {
+      await cache.put(key, response.clone());
+      return response;
+    }
+    return await cache.match(key) || response;
+  } catch (err) {
+    const cached = await cache.match(key);
+    if (cached) return cached;
+    throw err;
+  } finally { clearTimeout(timer); }
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
   if (request.mode === "navigate") {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
-      const cached = await cache.match(new URL("./index.html", self.registration.scope).href);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1500);
-      try {
-        const response = await fetch(request, { signal: controller.signal });
-        if (response.ok) {
-          await cache.put(new URL("./index.html", self.registration.scope).href, response.clone());
-          return response;
-        }
-        return cached || response;
-      } catch (err) {
-        if (cached) return cached;
-        throw err;
-      } finally { clearTimeout(timer); }
-    })());
+    event.respondWith(fetchShell(request, new URL("./index.html", self.registration.scope).href));
     return;
   }
-  if (!SHELL.some(path => new URL(path, self.registration.scope).href === request.url)) return;
-  const network = fetch(request).then(async response => {
-    if (response.ok) {
-      const cache = await caches.open(CACHE);
-      await cache.put(request, response.clone());
-    }
-    return response;
-  });
-  event.waitUntil(network.catch(() => {}));
-  event.respondWith(caches.open(CACHE).then(cache => cache.match(request)).then(cached => cached || network));
+  const key = SHELL.map(path => new URL(path, self.registration.scope).href).find(url => new URL(url).pathname === new URL(request.url).pathname);
+  if (key) event.respondWith(fetchShell(request, key));
 });

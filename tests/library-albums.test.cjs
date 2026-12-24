@@ -222,9 +222,26 @@ test("back controls are icon-only with accessible names and share the chevron sy
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   assert.match(html, /<symbol id="icon-back"/);
   for (const id of ["btnClosePlayer", "btnCloseTrackDetail", "btnCloseArtistDetail", "btnCloseAlbumDetail"]) {
-    assert.match(html, new RegExp(`class="btn btn-sm back-btn" id="${id}" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button>`));
+    assert.match(html, new RegExp(`<div class="back-control"><button type="button" class="btn btn-sm back-btn" id="${id}" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button></div>\\s*<div class="(?:page-header|now-heading)">`));
   }
   assert.match(html, /class="btn btn-sm back-btn" data-action="navigate" data-view="home" aria-label="ホームへ戻る"/);
+});
+
+test("only back button wrappers float; headings and their backgrounds remain in normal flow", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "css", "app.css"), "utf8");
+  const rule = selector => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{ ([^}]+) \\}`))?.[1] || "";
+  assert.match(rule(".back-control"), /position: sticky/);
+  assert.match(rule(".back-control"), /width: 44px; height: 44px; margin-bottom: -44px/);
+  assert.match(rule(".back-control"), /pointer-events: none/);
+  assert.match(rule(".back-control .back-btn"), /pointer-events: auto/);
+  assert.doesNotMatch(rule(".back-control"), /background:/);
+  assert.match(rule(".back-control + .page-header"), /padding-left: 56px/);
+  assert.match(rule(".back-control + .section-heading"), /padding-left: 56px/);
+  assert.match(rule(".back-control + .now-heading"), /min-height: 60px/);
+  assert.doesNotMatch(rule(".page-header"), /position: sticky|background:/);
+  assert.doesNotMatch(rule(".section-heading"), /position: sticky|background:/);
+  assert.doesNotMatch(rule(".now-heading"), /position: sticky|background:/);
+  assert.doesNotMatch(css, /\.has-back/);
 });
 
 test("playlist counts and playback in the library use only registered tracks", () => {

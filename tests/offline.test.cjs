@@ -7,7 +7,7 @@ const load = name => fs.readFileSync(path.join(__dirname, "..", "js", name), "ut
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
-async function setup({ online = true, records = [], catalog = null, opfs = false, covers = {} } = {}) {
+async function setup({ online = true, records = [], catalog = null, opfs = false, covers = {}, serviceWorker = null } = {}) {
   const elements = new Map(), values = new Map(), handlers = {}, calls = [], data = new Map(), opfsFiles = new Map();
   const get = id => {
     if (!elements.has(id)) {
@@ -17,13 +17,13 @@ async function setup({ online = true, records = [], catalog = null, opfs = false
         setAttribute: (key, value) => attributes.set(key, value), getAttribute: key => attributes.get(key), removeAttribute: key => attributes.delete(key),
         querySelector: selector => get(`${id}-${selector}`), querySelectorAll: () => [],
         addEventListener: (type, fn) => { listeners[type] = fn; }, click: () => listeners.click?.(),
-        pause() {}, load() {}, play: () => { calls.push("play"); return Promise.resolve(); } });
+        paused: true, pause() {}, load() {}, play: () => { calls.push("play"); return Promise.resolve(); } });
     }
     return elements.get(id);
   };
   const notices = [get("homeNotice"), get("newNotice")];
   const bodyClasses = new Set();
-  const navigator = { onLine: online };
+  const navigator = { onLine: online, ...(serviceWorker ? { serviceWorker } : {}) };
   const localStorage = { getItem: key => values.has(key) ? values.get(key) : null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
   if (catalog) localStorage.setItem("ismusic_v3_data", JSON.stringify(catalog));
   const context = vm.createContext({
@@ -31,6 +31,7 @@ async function setup({ online = true, records = [], catalog = null, opfs = false
       addEventListener() {}, body: { classList: { add: name => bodyClasses.add(name), remove: name => bodyClasses.delete(name), toggle: (name, force) => force ? bodyClasses.add(name) : bodyClasses.delete(name), contains: name => bodyClasses.has(name) } },
       documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } } },
     navigator, localStorage, console: { warn() {}, error() {} }, scrollTo() {}, setTimeout, clearTimeout, Blob, Uint8Array, atob,
+    location: { protocol: serviceWorker ? "https:" : "file:", reload: () => calls.push("reload") },
     addEventListener: (name, fn) => { handlers[name] = fn; },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     ISMusicConfig: { mobileLayoutQuery: "", driveAccess: "public", appVersion: "1" },
@@ -62,7 +63,7 @@ async function setup({ online = true, records = [], catalog = null, opfs = false
   Storage.idbPut = async (store, value) => data.set(`${store}:${value.trackId}`, value);
   Storage.idbDelete = async (store, key) => data.delete(`${store}:${key}`);
   await App.init();
-  return { context, Store, App, Storage, Search, get, calls, data, opfsFiles, localStorage, notices, setOnline: value => { navigator.onLine = value; handlers[value ? "online" : "offline"]?.(); } };
+  return { context, Store, App, Storage, Search, Utils, get, calls, data, opfsFiles, localStorage, notices, setOnline: value => { navigator.onLine = value; handlers[value ? "online" : "offline"]?.(); } };
 }
 
 const saved = {
@@ -300,8 +301,48 @@ test("the app starts before Firebase SDKs and caches its shell for offline navig
   assert.match(html, /<script defer id="firebaseFirestoreSdk"/);
   assert.ok(html.indexOf('id="firebaseFirestoreSdk"') < html.indexOf('src="./js/firebase-sync.js"'));
   assert.match(worker, /request\.mode === "navigate"/);
-  assert.match(worker, /cache\.match\(new URL\("\.\/index\.html"/);
-  assert.match(load("app.js"), /serviceWorker\.register\("\.\/sw\.js"\)/);
+  assert.match(worker, /fetchShell\(request, new URL\("\.\/index\.html"/);
+  assert.match(worker, /cache\.match\(key\)/);
+  assert.match(load("app.js"), /worker\.register\("\.\/sw\.js", \{ updateViaCache: "none" \}\)/);
+});
+
+test("initial service worker control does not reload but an update reloads an idle page", async () => {
+  const listeners = {}, registrations = [];
+  const serviceWorker = { controller: null, addEventListener: (name, callback) => { listeners[name] = callback; }, register: async (...args) => registrations.push(args) };
+  const a = await setup({ serviceWorker });
+  assert.deepEqual(JSON.parse(JSON.stringify(registrations[0])), ["./sw.js", { updateViaCache: "none" }]);
+  serviceWorker.controller = {};
+  listeners.controllerchange();
+  assert.equal(a.calls.includes("reload"), false);
+  serviceWorker.controller = {};
+  listeners.controllerchange();
+  assert.equal(a.calls.includes("reload"), true);
+});
+
+test("service worker updates do not interrupt playback or editing", async () => {
+  const listeners = {};
+  const serviceWorker = { controller: {}, addEventListener: (name, callback) => { listeners[name] = callback; }, register: async () => {} };
+  const a = await setup({ serviceWorker });
+  a.get("audioEl").paused = false;
+  serviceWorker.controller = {};
+  listeners.controllerchange();
+  assert.equal(a.calls.includes("reload"), false);
+  assert.ok(a.calls.some(message => String(message).includes("再生・編集が終わったら")));
+  a.get("audioEl").paused = true;
+  a.App.preview = true;
+  listeners.controllerchange();
+  assert.equal(a.calls.includes("reload"), false);
+  a.App.preview = false;
+  a.Utils.startTask("upload", "upload");
+  listeners.controllerchange();
+  assert.equal(a.calls.includes("reload"), false);
+});
+
+test("the displayed version and the config use the same release version", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const config = vm.runInNewContext(`${load("config.js")}; ISMusicConfig;`);
+  assert.equal(config.appVersion, "1.5.0");
+  assert.equal(html.match(/<span id="appVersion">([^<]+)<\/span>/)?.[1], config.appVersion);
 });
 
 (async () => {

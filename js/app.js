@@ -34,9 +34,7 @@ const App = {
     Store.load();
     this.networkOnline = typeof navigator !== "undefined" && navigator.onLine !== false;
     this.syncOfflineUI();
-    if (typeof navigator !== "undefined" && navigator.serviceWorker && window.location?.protocol && window.location.protocol !== "file:") {
-      navigator.serviceWorker.register("./sw.js").catch(err => console.warn("[ISMusic:offline] service worker failed", err));
-    }
+    this.registerServiceWorker();
     window.Preferences?.init();
     const mobile = window.matchMedia(ISMusicConfig.mobileLayoutQuery);
     const syncLyrics = () => this.syncLyricsVisibility(mobile.matches);
@@ -61,6 +59,25 @@ const App = {
     this.renderAll();
     this.hooks.onInit.forEach(fn => fn(this));
     await storageReady;
+  },
+
+  registerServiceWorker() {
+    const worker = typeof navigator !== "undefined" ? navigator.serviceWorker : null;
+    if (!worker || !window.location?.protocol || window.location.protocol === "file:") return;
+    let controlled = Boolean(worker.controller);
+    if (worker.addEventListener) worker.addEventListener("controllerchange", () => {
+      if (!worker.controller) return;
+      if (!controlled) { controlled = true; return; }
+      if (this.canReloadForUpdate()) window.location.reload();
+      else Utils.toast("アプリの更新があります。再生・編集が終わったらページを再読み込みしてください。", { duration: 15000 });
+    });
+    worker.register("./sw.js", { updateViaCache: "none" }).catch(err => console.warn("[ISMusic:offline] service worker failed", err));
+  },
+
+  canReloadForUpdate() {
+    const view = document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)")?.id;
+    return Boolean(this.audio?.paused) && !this.preview && !Utils.tasks.size &&
+      !["view-uploadTrack", "view-editAlbum", "view-registerArtist", "view-account"].includes(view);
   },
 
   syncOfflineUI() {
@@ -999,7 +1016,7 @@ const App = {
     if (cat === "genres") {
       if (this.libraryGenre !== null) {
         const tracks = libTracks.filter(({ t }) => (t.genre || "Other") === this.libraryGenre);
-        box.innerHTML = `<div class="section-heading has-back"><button type="button" class="btn btn-sm back-btn" data-action="library-genres" aria-label="ジャンル一覧へ戻る" title="ジャンル一覧へ戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span>${Utils.esc(this.libraryGenre)}</span></div>${tracks.length ? `<div class="grid-cards">${tracks.map(({ t, idx }) => this.trackCardHtml(t, idx)).join("")}</div>` : `<div class="empty">このジャンルの登録済みの曲はありません。</div>`}`;
+        box.innerHTML = `<div class="back-control"><button type="button" class="btn btn-sm back-btn" data-action="library-genres" aria-label="ジャンル一覧へ戻る" title="ジャンル一覧へ戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button></div><div class="section-heading"><span>${Utils.esc(this.libraryGenre)}</span></div>${tracks.length ? `<div class="grid-cards">${tracks.map(({ t, idx }) => this.trackCardHtml(t, idx)).join("")}</div>` : `<div class="empty">このジャンルの登録済みの曲はありません。</div>`}`;
         return;
       }
       const genres = new Map();

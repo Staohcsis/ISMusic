@@ -475,6 +475,42 @@ window.runISMusicTests = async () => {
       assert(App.trackCardHtml(a, 0).includes("card-play"), "card play overlay missing");
     });
 
+    await test("scrolling keeps only the back button floating and leaves detail headings behind", () => {
+      const section = document.getElementById("view-trackDetail");
+      const main = document.getElementById("mainView");
+      const button = document.getElementById("btnCloseTrackDetail");
+      const heading = section.querySelector(".page-header");
+      const eyebrow = heading.querySelector(".eyebrow");
+      const spacer = document.createElement("div");
+      const oldScroll = main.scrollTop;
+      const oldHidden = section.classList.contains("hidden");
+      const previous = [...main.children].filter(child => child !== section && !child.classList.contains("hidden"));
+      try {
+        previous.forEach(child => child.classList.add("hidden"));
+        section.classList.remove("hidden");
+        spacer.style.height = `${main.clientHeight * 2}px`;
+        section.append(spacer);
+        main.scrollTop = 0;
+        const start = heading.getBoundingClientRect().top;
+        const buttonStart = button.getBoundingClientRect().top;
+        assert(Math.abs(buttonStart - start) < 2, "back button is not aligned with its heading");
+        main.scrollTop = 150;
+        const scrolled = heading.getBoundingClientRect().top;
+        const buttonEnd = button.getBoundingClientRect().top;
+        assert(scrolled <= start - 140, "detail heading did not scroll with the content");
+        assert(Math.abs(buttonEnd - buttonStart) < 45, "back button did not stay near the top");
+        assert(getComputedStyle(heading).position !== "sticky", "detail heading is sticky");
+        assert(getComputedStyle(heading).backgroundColor === "rgba(0, 0, 0, 0)", "detail heading has a floating background");
+        assert(getComputedStyle(button.parentElement).position === "sticky", "back button wrapper is not sticky");
+        assert(button.parentElement !== eyebrow.parentElement, "back button and heading share the sticky element");
+      } finally {
+        spacer.remove();
+        main.scrollTop = oldScroll;
+        previous.forEach(child => child.classList.remove("hidden"));
+        section.classList.toggle("hidden", oldHidden);
+      }
+    });
+
     await test("themes, repeat modes, and account settings are interactive", () => {
       const oldTheme = Preferences.theme;
       const oldRepeat = Preferences.repeat;

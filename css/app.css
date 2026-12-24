@@ -136,8 +136,13 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 }
 .page-title { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; }
 .page-sub { color: var(--text-sub); font-size: 0.9rem; margin-top: 4px; }
-.page-header.has-back, .section-heading.has-back { position: sticky; top: 0; z-index: 15; background: var(--bg-base); }
-.now-heading.has-back { position: sticky; top: 0; z-index: 15; background: var(--bg-base); }
+.back-control { position: sticky; top: 0; z-index: 15; width: 44px; height: 44px; margin-bottom: -44px; pointer-events: none; }
+.back-control .back-btn { pointer-events: auto; }
+.back-control + .page-header { min-height: 44px; padding-left: 56px; justify-content: flex-end; }
+.back-control + .section-heading { min-height: 44px; padding-left: 56px; justify-content: flex-end; }
+.back-control + .now-heading { min-height: 60px; padding-left: 56px; }
+#view-nowPlaying > .back-control { flex: 0 0 44px; top: 0; }
+#view-nowPlaying > .back-control .back-btn { position: relative; top: 16px; }
 .section-title { font-size: 1.15rem; font-weight: 700; margin: 24px 0 12px; }
 .offline-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card); color: var(--text-sub); font-size: 0.82rem; line-height: 1.5; }
 .offline-notice .btn { flex-shrink: 0; }
