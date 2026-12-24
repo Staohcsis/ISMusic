@@ -26,15 +26,30 @@ const Store = {
     const ids = new Set(this.availableTracks().map(track => track.artistId));
     return this.state.artists.filter(artist => ids.has(artist.id));
   },
+  mergeDownloadedItem(current, saved) {
+    if (!current) return saved;
+    if (!saved) return current;
+    const currentTime = Number(current.updatedAt) || 0, savedTime = Number(saved.updatedAt) || 0;
+    const result = currentTime > savedTime ? { ...saved, ...current } : { ...current, ...saved };
+    if (currentTime === savedTime) {
+      for (const [key, value] of Object.entries(saved)) {
+        if (current[key] === undefined || current[key] === null || current[key] === "" || (Array.isArray(current[key]) && !current[key].length)) result[key] = value;
+      }
+    }
+    if (current.title === "ダウンロード済みの曲" && saved.title && saved.title !== current.title) result.title = saved.title;
+    return result;
+  },
   mergeDownloadedCatalog(records) {
     const tracks = new Map(this.state.tracks.map(track => [track.id, track]));
     const artists = new Map(this.state.artists.map(artist => [artist.id, artist]));
     const albums = new Map(this.state.albums.map(album => [album.id, album]));
     for (const record of records) {
       if (!record?.trackId) continue;
-      if (!tracks.has(record.trackId)) tracks.set(record.trackId, record.track?.id === record.trackId ? record.track : { id: record.trackId, title: "ダウンロード済みの曲", artistId: "" });
-      if (record.artist?.id && !artists.has(record.artist.id)) artists.set(record.artist.id, record.artist);
-      for (const album of record.albums || []) if (album?.id && !albums.has(album.id)) albums.set(album.id, album);
+      const saved = record.track?.id === record.trackId ? record.track : null;
+      const current = tracks.get(record.trackId);
+      if (saved || !current) tracks.set(record.trackId, this.mergeDownloadedItem(current, saved || { id: record.trackId, title: "ダウンロード済みの曲", artistId: "" }));
+      if (record.artist?.id) artists.set(record.artist.id, this.mergeDownloadedItem(artists.get(record.artist.id), record.artist));
+      for (const album of record.albums || []) if (album?.id) albums.set(album.id, this.mergeDownloadedItem(albums.get(album.id), album));
     }
     this.state.tracks = [...tracks.values()];
     this.state.artists = [...artists.values()];

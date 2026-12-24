@@ -699,7 +699,7 @@ const EditAndStampPlugin = {
         }
         try {
           if (audioFile || coverFile) Utils.updateTask("track-submit", "端末に保存中...");
-          if (audioFile) await StorageEngine.saveAudioBlob(trackObj, audioFile.type.startsWith("audio/") ? audioFile : new Blob([audioFile], { type: this.audioMimeType(audioFile) }));
+          if (audioFile) await StorageEngine.saveAudioBlob(trackObj, audioFile);
           if (coverFile) {
             await StorageEngine.saveCoverBlob(trackObj, coverFile);
           }

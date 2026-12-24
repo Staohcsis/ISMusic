@@ -7,8 +7,8 @@ const load = name => fs.readFileSync(path.join(__dirname, "..", "js", name), "ut
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
-async function setup({ online = true, records = [], catalog = null } = {}) {
-  const elements = new Map(), values = new Map(), handlers = {}, calls = [], data = new Map();
+async function setup({ online = true, records = [], catalog = null, opfs = false, covers = {} } = {}) {
+  const elements = new Map(), values = new Map(), handlers = {}, calls = [], data = new Map(), opfsFiles = new Map();
   const get = id => {
     if (!elements.has(id)) {
       const classes = new Set(), listeners = {}, attributes = new Map();
@@ -30,7 +30,7 @@ async function setup({ online = true, records = [], catalog = null } = {}) {
     document: { getElementById: get, querySelector: () => null, querySelectorAll: selector => selector === "[data-offline-notice]" ? notices : [],
       addEventListener() {}, body: { classList: { add: name => bodyClasses.add(name), remove: name => bodyClasses.delete(name), toggle: (name, force) => force ? bodyClasses.add(name) : bodyClasses.delete(name), contains: name => bodyClasses.has(name) } },
       documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } } },
-    navigator, localStorage, console: { warn() {}, error() {} }, scrollTo() {}, setTimeout, clearTimeout,
+    navigator, localStorage, console: { warn() {}, error() {} }, scrollTo() {}, setTimeout, clearTimeout, Blob, Uint8Array, atob,
     addEventListener: (name, fn) => { handlers[name] = fn; },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     ISMusicConfig: { mobileLayoutQuery: "", driveAccess: "public", appVersion: "1" },
@@ -49,15 +49,20 @@ async function setup({ online = true, records = [], catalog = null } = {}) {
     data.set(`meta:${record.trackId}`, record);
     data.set(`audioBlobs:${record.trackId}`, { trackId: record.trackId, blob: { size: 10, type: "audio/mpeg" } });
   }
+  for (const [trackId, blob] of Object.entries(covers)) data.set(`coverBlobs:${trackId}`, { trackId, blob });
   Storage.openIdb = async () => ({});
-  Storage.writeAudioToOpfs = async () => false;
+  Storage.writeAudioToOpfs = async (id, blob) => {
+    if (!opfs) return false;
+    opfsFiles.set(id, new Blob([blob]));
+    return true;
+  };
+  Storage.readAudioFromOpfs = async id => opfsFiles.get(id) || null;
   Storage.idbAll = async store => [...data].filter(([key]) => key.startsWith(`${store}:`)).map(([, value]) => value);
   Storage.idbGet = async (store, key) => data.get(`${store}:${key}`) || null;
   Storage.idbPut = async (store, value) => data.set(`${store}:${value.trackId}`, value);
   Storage.idbDelete = async (store, key) => data.delete(`${store}:${key}`);
-  App.syncPlayerCover = () => {};
   await App.init();
-  return { context, Store, App, Storage, Search, get, calls, data, localStorage, notices, setOnline: value => { navigator.onLine = value; handlers[value ? "online" : "offline"]?.(); } };
+  return { context, Store, App, Storage, Search, get, calls, data, opfsFiles, localStorage, notices, setOnline: value => { navigator.onLine = value; handlers[value ? "online" : "offline"]?.(); } };
 }
 
 const saved = {
@@ -136,6 +141,157 @@ test("download snapshots persist track, lyrics, artist and album without account
   a.Store.state.tracks = [];
   a.Storage.restoreCatalog();
   assert.equal(a.Store.state.tracks[0].title, "Saved");
+});
+
+test("offline startup restores richer saved title, artist, lyrics and track and album artwork over stale catalog data", async () => {
+  const track = { id: "saved", title: "Saved title", artistId: "artist", albumId: "album", updatedAt: 20, lyrics: "00.0|Saved lyric", coverUrl: "https://example.test/cover" };
+  const artist = { id: "artist", name: "Saved artist", updatedAt: 20 };
+  const album = { id: "album", name: "Saved album", artistId: "artist", trackIds: ["saved"], updatedAt: 20, coverUrl: "data:image/png;base64,YQ==" };
+  const cover = new Blob(["jacket"], { type: "image/png" });
+  const a = await setup({ online: false, records: [{ trackId: "saved", backend: "indexeddb", track, artist, albums: [album] }], covers: { saved: cover },
+    catalog: { tracks: [{ id: "saved", title: "Stale title", artistId: "artist", updatedAt: 10, lyrics: "" }], artists: [{ id: "artist", name: "Stale artist", updatedAt: 10 }], albums: [{ id: "album", name: "Stale album", artistId: "artist", trackIds: [], updatedAt: 10 }] } });
+  await a.App.hydrateCoverUrls();
+  assert.equal(a.Store.state.tracks[0].title, "Saved title");
+  assert.equal(a.Store.state.artists[0].name, "Saved artist");
+  assert.equal(a.Store.state.albums[0].name, "Saved album");
+  await a.App.playTrack(0);
+  assert.equal(a.get("nowTitle").textContent, "Saved title");
+  assert.equal(a.get("pArtist").textContent, "Saved artist");
+  assert.match(a.get("lyricsContainer").innerHTML, /Saved lyric/);
+  assert.match(a.get("nowCover").innerHTML, /blob:/);
+  a.App.detailAlbum = { id: "album", artistId: "artist", name: "Saved album" };
+  a.App.renderAlbumDetail();
+  assert.match(a.get("albumDetailCover").innerHTML, /data:image\/png;base64,YQ==/);
+});
+
+test("offline album artwork is a fallback for tracks without their own cover and newer empty lyrics stay empty", async () => {
+  const track = { id: "saved", title: "Saved", artistId: "artist", albumId: "album", lyrics: "", updatedAt: 20 };
+  const album = { id: "album", name: "Album", artistId: "artist", trackIds: ["saved"], coverUrl: "data:image/png;base64,YQ==" };
+  const a = await setup({ online: false, records: [{ trackId: "saved", backend: "indexeddb", track: { ...track, lyrics: "old lyric", updatedAt: 10 }, albums: [album] }],
+    catalog: { tracks: [track], artists: [{ id: "artist", name: "Artist" }] } });
+  assert.equal(a.Store.state.tracks[0].lyrics, "");
+  await a.App.playTrack(0);
+  assert.match(a.get("lyricsContainer").innerHTML, /歌詞は登録されていません/);
+  assert.match(a.get("nowCover").innerHTML, /data:image\/png;base64,YQ==/);
+});
+
+test("manual download waits for the jacket and stores it alongside audio and metadata", async () => {
+  const a = await setup();
+  a.App.setCatalogReady(true);
+  const track = { id: "new", title: "New track", artistId: "artist", lyrics: "lyrics", audioUrl: "https://example.test/audio", coverFileId: "cover" };
+  a.Store.state.tracks = [track];
+  a.Store.state.artists = [{ id: "artist", name: "Artist" }];
+  a.Store.state.albums = [{ id: "album", artistId: "artist", name: "Album", trackIds: ["new"], coverUrl: "data:image/png;base64,YQ==" }];
+  let releaseCover, done = false;
+  a.Storage.fetchMedia = async url => {
+    if (url === track.audioUrl) return { ok: true, blob: async () => new Blob(["audio"], { type: "audio/mpeg" }) };
+    assert.match(url, /cover/);
+    await new Promise(resolve => { releaseCover = resolve; });
+    return { ok: true, blob: async () => new Blob(["jacket"], { type: "image/png" }) };
+  };
+  a.Storage.resolveCoverUrl = () => "https://example.test/cover";
+  const pending = a.App.saveTrackOnly(track.id).then(() => { done = true; });
+  for (let i = 0; i < 20 && !releaseCover; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof releaseCover, "function");
+  assert.equal(done, false);
+  releaseCover();
+  await pending;
+  assert.equal(done, true);
+  assert.equal(await a.data.get("coverBlobs:new").blob.text(), "jacket");
+  assert.equal(a.data.get("meta:new").track.lyrics, "lyrics");
+  assert.equal(a.data.get("meta:new").albums[0].coverUrl, "data:image/png;base64,YQ==");
+});
+
+test("embedded track jackets are stored as blobs without network access", async () => {
+  const a = await setup();
+  a.Storage.fetchMedia = async () => { throw new Error("network must not be used"); };
+  const blob = await a.Storage.fetchAndCacheCover({ id: "data", coverUrl: "data:image/png;base64,YQ==" });
+  assert.equal(blob.type, "image/png");
+  assert.equal(await blob.text(), "a");
+  assert.equal(a.data.get("coverBlobs:data").blob, blob);
+});
+
+test("refreshing an existing download updates metadata without changing its OPFS backend and retries missing covers", async () => {
+  const track = { id: "old", title: "Updated title", artistId: "artist", lyrics: "Updated lyrics", coverFileId: "cover" };
+  const a = await setup({ opfs: true, records: [{ trackId: "old", backend: "opfs", track: { id: "old", title: "Old title" } }] });
+  a.opfsFiles.set("old", new Blob(["audio"], { type: "audio/mpeg" }));
+  a.Storage.resolveCoverUrl = () => "https://example.test/cover";
+  let attempts = 0;
+  a.Storage.fetchMedia = async () => {
+    attempts++;
+    if (attempts === 1) throw new Error("temporary");
+    return { ok: true, blob: async () => new Blob(["jacket"], { type: "image/png" }) };
+  };
+  assert.equal(await a.Storage.cacheCoverOptional(track), null);
+  const audio = await a.Storage.fetchAndCacheTrack(track, { waitForCover: true });
+  assert.equal(await audio.text(), "audio");
+  assert.equal(attempts, 2);
+  assert.equal(a.data.get("meta:old").backend, "opfs");
+  assert.equal(a.data.get("meta:old").track.title, "Updated title");
+  assert.equal(a.data.get("meta:old").track.lyrics, "Updated lyrics");
+  assert.equal(await a.data.get("coverBlobs:old").blob.text(), "jacket");
+});
+
+test("OPFS playback restores the MIME type of an upload without downloading it again", async () => {
+  const track = { id: "own", title: "Own upload", artistId: "artist", audioFileName: "track.M4A", driveFileId: "remote" };
+  const a = await setup({ opfs: true, catalog: { tracks: [track], artists: [{ id: "artist", name: "Artist" }] } });
+  a.App.setCatalogReady(true);
+  await a.Storage.saveAudioBlob(track, new Blob(["audio"], { type: "application/octet-stream" }));
+  assert.equal(a.data.get("meta:own").track.audioFileName, "track.M4A");
+  assert.equal(a.data.get("meta:own").mime, "audio/mp4");
+  assert.equal(a.opfsFiles.get("own").type, "");
+  a.Storage.fetchAndCacheTrack = async () => { throw new Error("should not refetch"); };
+  const played = [];
+  a.context.URL.createObjectURL = blob => { played.push(blob); return "blob:own"; };
+  await a.App.playTrack(0);
+  assert.equal(played[0].type, "audio/mp4");
+  assert.equal(await played[0].text(), "audio");
+  assert.ok(a.calls.includes("play"));
+});
+
+test("legacy OPFS and IndexedDB records restore WAV, M4A and MP3 from names or headers", async () => {
+  const a = await setup();
+  const headers = [
+    ["wav", "RIFF0000WAVE", "audio/wav"],
+    ["m4a", "0000ftypM4A ", "audio/mp4"],
+    ["id3", "ID3rest", "audio/mpeg"],
+    ["frame", new Uint8Array([0xff, 0xfb, 0x90, 0]), "audio/mpeg"]
+  ];
+  for (const [id, data, mime] of headers) {
+    const blob = new Blob([data], { type: "application/octet-stream" });
+    a.data.set(`meta:${id}`, { trackId: id, backend: "indexeddb", mime: "audio/mpeg" });
+    a.data.set(`audioBlobs:${id}`, { blob });
+    const restored = await a.Storage.getAudioBlob(id);
+    assert.equal(restored.type, mime);
+    assert.deepEqual(new Uint8Array(await restored.arrayBuffer()), new Uint8Array(await blob.arrayBuffer()));
+  }
+  a.data.set("meta:old", { trackId: "old", backend: "opfs", mime: "audio/mpeg", track: { id: "old", audioFileName: "legacy.wav" } });
+  a.opfsFiles.set("old", new Blob(["legacy"]));
+  assert.equal((await a.Storage.getAudioBlob("old")).type, "audio/wav");
+  a.data.set("meta:stored", { trackId: "stored", backend: "opfs", mime: "audio/mp4" });
+  a.opfsFiles.set("stored", new Blob(["legacy"]));
+  assert.equal((await a.Storage.getAudioBlob("stored")).type, "audio/mp4");
+  a.data.set("meta:header", { trackId: "header", backend: "opfs", mime: "audio/mpeg" });
+  a.opfsFiles.set("header", new Blob(["RIFF0000WAVE"], { type: "application/octet-stream" }));
+  assert.equal((await a.Storage.getAudioBlob("header")).type, "audio/wav");
+  const known = new Blob(["audio"], { type: "audio/mpeg" });
+  assert.equal(await a.Storage.normalizeAudioBlob({ audioFileName: "track.mp3" }, known), known);
+});
+
+test("first network playback and download normalize generic audio responses", async () => {
+  const a = await setup();
+  a.App.setCatalogReady(true);
+  const track = { id: "remote", title: "Remote", artistId: "artist", audioUrl: "https://example.test/audio" };
+  a.Store.state.tracks = [track];
+  a.Storage.fetchMedia = async url => {
+    assert.equal(url, track.audioUrl);
+    return { ok: true, blob: async () => new Blob(["0000ftypM4A "], { type: "application/octet-stream" }) };
+  };
+  a.Storage.cacheCoverOptional = () => {};
+  const blob = await a.Storage.fetchAndCacheTrack(track);
+  assert.equal(blob.type, "audio/mp4");
+  assert.equal(a.data.get("meta:remote").mime, "audio/mp4");
+  assert.equal(a.data.get("audioBlobs:remote").blob.type, "audio/mp4");
 });
 
 test("the app starts before Firebase SDKs and caches its shell for offline navigation", () => {

@@ -117,10 +117,18 @@ const App = {
     if (track.coverUrl && (track.coverUrl.startsWith("data:") || track.coverUrl.startsWith("blob:") || (!this.offlineMode && ISMusicConfig.driveAccess === "public" && /^https?:\/\//i.test(track.coverUrl)))) {
       return track.coverUrl;
     }
+    const albumCover = (Store.trackAlbums?.(track) || []).map(album => this.getAlbumCoverSrc(album)).find(Boolean);
+    if (albumCover) return albumCover;
     if (!this.offlineMode && ISMusicConfig.driveAccess === "public" && typeof StorageEngine?.resolveCoverUrl === "function") {
       return StorageEngine.resolveCoverUrl(track);
     }
     return "";
+  },
+
+  getAlbumCoverSrc(album, track = null) {
+    const url = album?.coverUrl || "";
+    if (url && (url.startsWith("data:") || (!this.offlineMode && /^https?:\/\//i.test(url)) || url.startsWith("blob:"))) return url;
+    return track ? this.getCoverSrc(track) : "";
   },
 
   coverImgHtml(track, fallbackText = "No Cover") {
@@ -208,8 +216,9 @@ const App = {
     const tracks = Store.albumTrackList(album).filter(track => !libraryOnly || Store.isInLibrary(track.id));
     const track = libraryOnly ? tracks.find(track => track.id === album.track?.id) || tracks[0] : album.track || tracks[0];
     const year = Utils.releaseDateHtml(Store.releaseDate(album, true), true);
+    const cover = this.getAlbumCoverSrc(album, track);
     return `<div class="track-card" data-action="album" data-album="${Utils.esc(album.name)}" data-album-id="${Utils.esc(album.id || "")}" data-artist-id="${Utils.esc(album.artistId)}" role="button" tabindex="0">
-      <div class="cover-wrap">${album.coverUrl ? `<img src="${Utils.esc(album.coverUrl)}" alt="">` : track ? this.coverImgHtml(track, "Album") : "Album"}
+      <div class="cover-wrap">${cover ? `<img src="${Utils.esc(cover)}" alt="">` : track ? this.coverImgHtml(track, "Album") : "Album"}
         <button type="button" class="card-play" data-action="album-play" data-album-id="${Utils.esc(album.id || "")}" data-artist-id="${Utils.esc(album.artistId)}" data-album="${Utils.esc(album.name)}" aria-label="${Utils.esc(tracks.length ? `${album.name}を再生` : `${album.name}には収録曲がありません`)}" title="${tracks.length ? "アルバムを再生" : "収録曲がありません"}" ${tracks.length ? "" : "disabled"}><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
       </div>
       <div class="card-title">${Utils.esc(album.name)}</div><div class="card-meta">${Utils.esc(Store.getArtist(album.artistId).name)} · ${year ? `${year} · ` : ""}${tracks.length} 曲</div>
@@ -247,7 +256,8 @@ const App = {
     if (!album) return;
     const tracks = Store.albumTrackList(album).filter(track => !this.libraryDetailOnly || Store.isInLibrary(track.id));
     const cover = document.getElementById("albumDetailCover");
-    cover.innerHTML = album.coverUrl ? `<img src="${Utils.esc(album.coverUrl)}" alt="">` : tracks[0] ? this.coverImgHtml(tracks[0], "No Cover") : "No Cover";
+    const coverUrl = this.getAlbumCoverSrc(album, tracks[0]);
+    cover.innerHTML = coverUrl ? `<img src="${Utils.esc(coverUrl)}" alt="">` : tracks[0] ? this.coverImgHtml(tracks[0], "No Cover") : "No Cover";
     document.getElementById("albumDetailName").textContent = album.name;
     document.getElementById("albumDetailArtist").textContent = Store.getArtist(album.artistId).name;
     document.getElementById("albumDetailDescription").textContent = album.description || "";
@@ -474,15 +484,18 @@ const App = {
       if (blob) {
         this.coverObjectUrls[t.id] = URL.createObjectURL(blob);
         changed = true;
-      } else if (!this.offlineMode && ISMusicConfig.driveAccess === "authenticated" && t.coverFileId) {
+      } else if (!this.offlineMode && StorageEngine.savedIds?.has(t.id) && StorageEngine.resolveCoverUrl(t)) {
         StorageEngine.cacheCoverOptional(t);
       }
     }
     if (changed) {
       this.renderHome();
+      if (this.homeMoreKind) this.renderHomeMore();
       this.renderNewReleases();
       this.renderLibraryContent();
       if (this.detailTrackId) this.renderTrackDetail();
+      if (this.detailArtistId) this.renderArtistDetail();
+      if (this.detailAlbum) this.renderAlbumDetail();
       const cur = Store.state.tracks[Store.state.currentTrackIndex];
       if (cur) this.syncPlayerCover(cur);
     }
@@ -1092,6 +1105,11 @@ const App = {
       blob = await StorageEngine.getAudioBlob(t.id);
       if (!blob && !this.offlineMode && StorageEngine.resolveSourceUrl(t)) blob = await StorageEngine.fetchAndCacheTrack(t);
       if (!blob && !this.offlineMode) blob = await StorageEngine.getAudioBlob(t.id);
+      if (blob && !this.offlineMode && StorageEngine.savedIds?.has(t.id)) {
+        try { await StorageEngine.saveTrackMetadata?.(t); }
+        catch (err) { console.warn("[ISMusic:play] metadata cache failed", err); }
+        if (StorageEngine.resolveCoverUrl(t)) StorageEngine.cacheCoverOptional(t);
+      }
     } catch (err) {
       if (request !== this.playRequest) return;
       console.warn("[ISMusic:play] audio fetch failed", err);
@@ -1140,7 +1158,10 @@ const App = {
         }
         await StorageEngine.removeTrackCache(trackId);
       }
-      await StorageEngine.fetchAndCacheTrack(track);
+      await StorageEngine.fetchAndCacheTrack(track, { waitForCover: true });
+      if (StorageEngine.resolveCoverUrl(track) && !await StorageEngine.getCoverBlob(track.id)) {
+        Utils.toast("音源は保存しましたが、ジャケットを保存できませんでした。オンラインで再度お試しください。", { type: "error" });
+      }
       this.durationRequests.delete(trackId);
       await this.hydrateCoverUrls([track]);
     } catch (err) {
