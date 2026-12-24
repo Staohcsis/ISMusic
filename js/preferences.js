@@ -39,6 +39,17 @@ const Preferences = {
     try { localStorage.setItem("ismusic_volume", String(volume)); }
     catch (err) { console.warn("volume preference save failed", err); }
   },
+  lyricsKey(mobile) { return mobile ? "ismusic_lyrics_visible_mobile" : "ismusic_lyrics_visible_desktop"; },
+  readLyricsVisible(mobile, fallback) {
+    try {
+      const saved = localStorage.getItem(this.lyricsKey(mobile));
+      return saved === "true" ? true : saved === "false" ? false : fallback;
+    } catch (err) { console.warn("lyrics preference load failed", err); return fallback; }
+  },
+  saveLyricsVisible(mobile, open) {
+    try { localStorage.setItem(this.lyricsKey(mobile), String(open)); }
+    catch (err) { console.warn("lyrics preference save failed", err); }
+  },
   loadUser(uid) {
     this.uid = uid || null;
     let fallback = "black";

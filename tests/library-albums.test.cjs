@@ -50,6 +50,7 @@ function backend() {
 
 function setup(db = backend(), uid = "owner") {
   const elements = new Map(), local = new Map(), calls = [];
+  let currentView = "view-home";
   const get = id => {
     if (!elements.has(id)) {
       const classes = new Set(), listeners = {};
@@ -68,10 +69,10 @@ function setup(db = backend(), uid = "owner") {
     return elements.get(id);
   };
   const App = { hooks: { onInit: [], onRender: [] }, init() {}, renderAll() {}, renderArtistSelect() {}, navigate: view => calls.push(view), openAlbum: (...args) => calls.push(args), openArtist: id => calls.push(id) };
-  const Utils = { uid: prefix => `${prefix}_${Math.random()}`, esc: value => String(value ?? ""), toast: (...args) => calls.push(args), confirmDanger: () => true, startTask() {}, finishTask() {}, emptyState: text => text, fmtTime: value => String(value), fmtBytes: value => String(value) };
+  const Utils = { uid: prefix => `${prefix}_${Math.random()}`, esc: value => String(value ?? ""), toast: (...args) => calls.push(args), confirmDanger: () => true, startTask() {}, finishTask() {}, emptyState: text => text, fmtTime: value => String(value), fmtBytes: value => String(value), releaseDate: () => null, releaseDateHtml: () => "" };
   const localStorage = { getItem: key => local.get(key) ?? null, setItem: (key, value) => local.set(key, value), removeItem: key => local.delete(key) };
   const context = vm.createContext({
-    document: { getElementById: get, querySelector: () => null, querySelectorAll: () => [] },
+    document: { getElementById: get, querySelector: selector => selector.includes("section:not") ? get(currentView) : null, querySelectorAll: () => [] },
     localStorage, App, Utils, console, setTimeout, clearTimeout, navigator: {}, StorageEngine: { savedIds: new Set(), syncingIds: new Set() },
     matchMedia: () => ({ matches: false }), firebase: { firestore: { FieldValue: { delete: () => null } } }
   });
@@ -93,7 +94,25 @@ function setup(db = backend(), uid = "owner") {
   Store.state.currentUser = { ...user, uid };
   Store.state.artists = [artist];
   Playlist.init();
-  return { context, Store, Playlist, Album, Authz, plugin, get, calls, db };
+  return { context, Store, Playlist, Album, Authz, plugin, get, calls, db, setView: view => { currentView = `view-${view}`; } };
+}
+
+function libraryApp() {
+  const a = setup();
+  vm.runInContext(load("app.js"), a.context);
+  const App = vm.runInContext("App", a.context);
+  App.navigate = () => {};
+  a.Authz.canEditArtist = () => false;
+  a.Authz.getMyPrimaryArtist = () => null;
+  a.Store.state.artists = [artist, { id: "other", name: "Other" }];
+  a.Store.state.tracks = [
+    track("one", { album: "Album", genre: "Rock", singleRelease: false }),
+    track("two", { album: "Album", genre: "Jazz", singleRelease: false }),
+    track("three", { artistId: "other", ownerId: "other", album: "Other album", genre: "Pop" })
+  ];
+  a.Store.state.albums = [{ id: "album", artistId: "artist", name: "Album", trackIds: ["one", "two"] }];
+  const render = cat => { App.activeLibCat = cat; App.renderLibraryContent(); return a.get("libContent").innerHTML; };
+  return { ...a, App, render };
 }
 
 test("library tracks and playlists sync across devices for the same user", async () => {
@@ -134,6 +153,95 @@ test("offline library changes remain pending and are flushed when connected", as
   await flush();
   assert.equal(db.data.get("userLibraries/owner/tracks").get("offline").addedAt > 0, true);
   assert.deepEqual(Object.keys(a.Store.pendingLibrary("tracks")), []);
+});
+
+test("library categories never fall back to unregistered tracks, artists, albums or genres", () => {
+  const a = libraryApp();
+  for (const cat of ["recent", "songs", "downloaded", "artists", "albums", "genres"]) {
+    const html = a.render(cat);
+    assert.doesNotMatch(html, /data-track-id|data-artist-id|data-genre/);
+  }
+  a.Store.state.myLibraryIds = ["one"];
+  assert.match(a.render("songs"), /data-track-id="one"/);
+  assert.doesNotMatch(a.render("songs"), /data-track-id="two"|data-track-id="three"/);
+  assert.match(a.render("recent"), /data-track-id="one"/);
+  assert.match(a.render("artists"), /data-artist-id="artist"/);
+  assert.doesNotMatch(a.render("artists"), /data-artist-id="other"/);
+  assert.match(a.render("albums"), /data-album="Album"/);
+  assert.match(a.render("albums"), /1 曲/);
+  assert.doesNotMatch(a.render("albums"), /Other album/);
+  assert.match(a.render("genres"), /data-genre="Rock"/);
+  assert.doesNotMatch(a.render("genres"), /Jazz|Pop/);
+  a.context.StorageEngine.savedIds.add("two");
+  assert.doesNotMatch(a.render("downloaded"), /data-track-id/);
+  a.context.StorageEngine.savedIds.add("one");
+  assert.match(a.render("downloaded"), /data-track-id="one"/);
+  assert.doesNotMatch(a.render("downloaded"), /data-track-id="two"/);
+});
+
+test("library genre, artist and album details and playback only expose registered tracks", () => {
+  const a = libraryApp();
+  a.Store.state.myLibraryIds = ["one"];
+  a.setView("library");
+  a.render("genres");
+  a.App.libraryGenre = "Rock";
+  assert.match(a.render("genres"), /data-track-id="one"/);
+  assert.match(a.get("libContent").innerHTML, /class="btn btn-sm back-btn" data-action="library-genres" aria-label="ジャンル一覧へ戻る"/);
+  assert.match(a.get("libContent").innerHTML, /href="#icon-back"/);
+  a.App.libraryGenre = "Jazz";
+  assert.doesNotMatch(a.render("genres"), /data-track-id/);
+  a.App.libraryGenre = null;
+  a.App.openArtist("artist");
+  a.App.renderArtistDetail();
+  assert.match(a.get("artistDetailTracks").innerHTML, /data-track-id="one"/);
+  assert.doesNotMatch(a.get("artistDetailTracks").innerHTML, /data-track-id="two"/);
+  assert.match(a.get("artistDetailAlbums").innerHTML, /data-album="Album"/);
+  a.App.openAlbum("album", "artist", "Album");
+  a.App.renderAlbumDetail();
+  assert.match(a.get("albumDetailTracks").innerHTML, /data-track-id="one"/);
+  assert.doesNotMatch(a.get("albumDetailTracks").innerHTML, /data-track-id="two"/);
+  a.App.playTrack = () => {};
+  a.App.playAlbum("album", "artist", "Album");
+  assert.deepEqual(Array.from(a.App.queue), ["one"]);
+  a.setView("library");
+  a.App.playAlbum("album", "artist", "Album");
+  assert.deepEqual(Array.from(a.App.queue), ["one"]);
+  a.App.openTrackDetail("one");
+  a.App.renderTrackDetail();
+  assert.match(a.get("detailTracks").innerHTML, /data-track-id="one"/);
+  assert.doesNotMatch(a.get("detailTracks").innerHTML, /data-track-id="two"/);
+  a.setView("home");
+  a.App.openAlbum("album", "artist", "Album");
+  a.App.renderAlbumDetail();
+  assert.match(a.get("albumDetailTracks").innerHTML, /data-track-id="two"/);
+  a.App.playAlbum("album", "artist", "Album");
+  assert.deepEqual(Array.from(a.App.queue), ["one", "two"]);
+});
+
+test("back controls are icon-only with accessible names and share the chevron symbol", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.match(html, /<symbol id="icon-back"/);
+  for (const id of ["btnClosePlayer", "btnCloseTrackDetail", "btnCloseArtistDetail", "btnCloseAlbumDetail"]) {
+    assert.match(html, new RegExp(`class="btn btn-sm back-btn" id="${id}" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button>`));
+  }
+  assert.match(html, /class="btn btn-sm back-btn" data-action="navigate" data-view="home" aria-label="ホームへ戻る"/);
+});
+
+test("playlist counts and playback in the library use only registered tracks", () => {
+  const a = libraryApp();
+  a.Store.state.myLibraryIds = ["one"];
+  a.Playlist.playlists = [{ id: "list", name: "List", trackIds: ["two", "one"] }];
+  a.App.playTrack = () => {};
+  a.Playlist.renderInto(a.get("libContent"));
+  assert.match(a.get("libContent").innerHTML, /1 曲/);
+  a.Playlist.play("list");
+  assert.deepEqual(Array.from(a.App.queue), ["one"]);
+  a.Store.state.myLibraryIds = [];
+  a.Playlist.renderInto(a.get("libContent"));
+  assert.match(a.get("libContent").innerHTML, /0 曲/);
+  a.Playlist.play("list");
+  assert.deepEqual(Array.from(a.App.queue), ["one"]);
+  assert.equal(a.calls.some(call => String(call).includes("再生できる曲がありません")), true);
 });
 
 test("legacy albums group by artist and explicit albums retain empty albums", () => {

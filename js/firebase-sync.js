@@ -31,6 +31,28 @@
       const u = Store.state.currentUser;
       return Boolean(u && artist && artist.ownerId === u.uid);
     },
+    syncApprovalNotifications() {
+      const admin = Boolean(Store.state.currentUser && this.isAdmin());
+      const count = admin ? this.requests.length : 0;
+      const label = count ? `承認待ちの申請: ${count}件` : "承認待ちの申請はありません";
+      document.getElementById("headerActions")?.classList.toggle("admin-actions", admin);
+      ["navApprovals", "btnHeaderApprovals"].forEach(id => {
+        const button = document.getElementById(id);
+        if (!button) return;
+        button.classList.toggle("hidden", !admin);
+        button.dataset.pending = String(count > 0);
+        button.setAttribute("aria-label", label);
+        button.title = label;
+        const badge = button.querySelector("[data-approval-count]");
+        if (badge) badge.textContent = String(count);
+      });
+      const status = document.getElementById("approvalNotificationStatus");
+      if (status) {
+        status.classList.toggle("hidden", !admin);
+        const text = admin ? label : "";
+        if (status.textContent !== text) status.textContent = text;
+      }
+    },
     getPublishableArtists() {
       const u = Store.state.currentUser;
       if (!u) return [];
@@ -46,14 +68,13 @@
       }
       document.getElementById("navUploadTrack")?.classList.toggle("hidden", !publishAllowed);
       document.getElementById("btnHeaderUpload")?.classList.toggle("hidden", !publishAllowed);
-      document.getElementById("navApprovals")?.classList.toggle("hidden", !Store.state.currentUser || !this.isAdmin());
+      this.syncApprovalNotifications();
       const navArtist = document.getElementById("navArtistManage");
       if (navArtist) {
         const label = navArtist.querySelector("span") || navArtist;
         label.textContent = this.getMyPrimaryArtist() ? "アーティスト編集" : "アーティスト申請";
       }
       const roleTab = document.getElementById("mobileRoleTab");
-      document.getElementById("btnHeaderApprovals")?.classList.toggle("hidden", !Store.state.currentUser || !this.isAdmin());
       if (roleTab) {
         const user = Store.state.currentUser;
         const admin = this.isAdmin();
@@ -141,12 +162,17 @@
         App.renderAll();
         return;
       }
+      if (Store.state.currentUser?.uid !== user.uid) {
+        AuthzPlugin.isAdminUser = false;
+        AuthzPlugin.requests = [];
+      }
       Store.setUser({
         uid: user.uid,
         displayName: user.displayName || user.email,
         email: user.email,
         photoURL: user.photoURL || ""
       });
+      AuthzPlugin.applyRoleUI();
       this.loadUserProfile(user.uid);
       this.updateAuthUI(Store.state.currentUser);
       gate?.classList.add("hidden");
@@ -573,6 +599,8 @@
       this.catalogUnsubs.forEach(unsub => unsub());
       this.catalogUnsubs = [];
       if (AuthzPlugin.reqUnsub) { AuthzPlugin.reqUnsub(); AuthzPlugin.reqUnsub = null; }
+      AuthzPlugin.requests = [];
+      AuthzPlugin.syncApprovalNotifications();
     },
 
     unsubscribePersonalPlays() {
@@ -664,21 +692,18 @@
     },
 
     subscribeApprovalRequests() {
-      const navBtn = document.getElementById("navApprovals");
-      if (!AuthzPlugin.isAdmin()) { navBtn?.classList.add("hidden"); return; }
-      navBtn?.classList.remove("hidden");
+      if (AuthzPlugin.reqUnsub) { AuthzPlugin.reqUnsub(); AuthzPlugin.reqUnsub = null; }
+      if (!Store.state.currentUser || !AuthzPlugin.isAdmin()) {
+        AuthzPlugin.requests = [];
+        AuthzPlugin.syncApprovalNotifications();
+        return;
+      }
+      AuthzPlugin.syncApprovalNotifications();
+      const uid = Store.state.currentUser.uid;
       AuthzPlugin.reqUnsub = this.db.collection("artistRequests").where("status", "==", "pending").onSnapshot((snap) => {
+        if (Store.state.currentUser?.uid !== uid || !AuthzPlugin.isAdmin()) return;
         AuthzPlugin.requests = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-        const header = document.getElementById("btnHeaderApprovals");
-        if (header) {
-          const label = header.querySelector("span");
-          if (label) label.textContent = AuthzPlugin.requests.length ? `承認管理 (${AuthzPlugin.requests.length})` : "承認管理";
-          header.setAttribute("aria-label", label?.textContent || "承認管理");
-        }
-        if (navBtn) {
-          const label = navBtn.querySelector("span") || navBtn;
-          label.textContent = AuthzPlugin.requests.length ? `承認待ち (${AuthzPlugin.requests.length})` : "承認待ち";
-        }
+        AuthzPlugin.syncApprovalNotifications();
         if (!document.getElementById("view-approvals")?.classList.contains("hidden")) this.renderRequests();
       }, err => { console.error("approval subscription failed", err); Utils.toast(`申請を同期できません: ${err.message}`); });
     },

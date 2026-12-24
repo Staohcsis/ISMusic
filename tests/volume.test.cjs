@@ -136,7 +136,8 @@ test("invalid stored volumes fall back to 80% and storage failures do not block 
   a.app.setVolume(0.5);
   assert.equal(a.get("audioEl").volume, 0.5);
   assert.equal(a.get("nowVol").value, 0.5);
-  assert.equal(a.warnings.length, 2);
+  assert.equal(a.warnings.filter(([message]) => message === "volume preference load failed" || message === "volume preference save failed").length, 2);
+  assert.equal(a.warnings.filter(([message]) => message === "lyrics preference load failed").length, 1);
 });
 
 (async () => {

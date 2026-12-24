@@ -28,6 +28,8 @@ window.runISMusicTests = async () => {
     lyricsOpen: App.lyricsOpen, detailTrackId: App.detailTrackId, detailPrevView: App.detailPrevView, roleHidden: document.getElementById("mobileRoleTab")?.classList.contains("hidden"),
     view: document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)")?.id.replace("view-", "") || "home"
   };
+  const lyricsKeys = [Preferences.lyricsKey(true), Preferences.lyricsKey(false)];
+  const savedLyrics = lyricsKeys.map(key => [key, localStorage.getItem(key)]);
   const legacy = localStorage.getItem(Store.LEGACY_OWNER_KEY);
   const testUsers = ["ismusic_test_a", "ismusic_test_b"];
   const personalKeys = testUsers.flatMap(uid => [Store.LIB_KEY, Store.PLAY_KEY, PlaylistPlugin.PLAYLIST_KEY].map(key => Store.personalKey(key, uid)));
@@ -54,18 +56,22 @@ window.runISMusicTests = async () => {
     await test("genre and album values are not executable", () => {
       const genre = "Rock');window.__auditInjection=1;//";
       const album = "A');window.__auditInjection=2;//";
+      const library = state.myLibraryIds, libraryGenre = App.libraryGenre;
       state.tracks = [{ ...a, genre, album }];
+      state.myLibraryIds = [a.id];
       App.activeLibCat = "genres";
       App.renderLibraryContent();
       document.querySelector("#libContent button").click();
       assert(window.__auditInjection === undefined, "genre executed");
-      assert(SearchPlugin.filters.genre === genre, "genre not preserved");
+      assert(App.libraryGenre === genre, "library genre not preserved");
+      assert(document.querySelector("#libContent .track-card").dataset.trackId === a.id, "library genre track not shown");
       App.activeLibCat = "albums";
       App.renderLibraryContent();
       document.querySelector("#libContent .track-card").click();
       assert(window.__auditInjection === undefined, "album executed");
       assert(SearchPlugin.filters.album === album, "album not preserved");
       state.tracks = [a, b];
+      state.myLibraryIds = library; App.libraryGenre = libraryGenre;
     });
 
     await test("album filter only matches exact album", () => {
@@ -123,8 +129,10 @@ window.runISMusicTests = async () => {
     await test("playlist navigation stays in its own queue", async () => {
       const selected = [];
       const play = App.playTrack;
+      const library = state.myLibraryIds;
       App.playTrack = (index, options) => selected.push([index, options?.keepQueue]);
       state.tracks = [a, b, { id: "audit-c", title: "Third" }];
+      state.myLibraryIds = [a.id, b.id];
       PlaylistPlugin.playlists = [{ id: "audit-pl", name: "Audit", trackIds: ["audit-b", "audit-a"] }];
       PlaylistPlugin.play("audit-pl");
       App.currentTrackId = "audit-b";
@@ -134,6 +142,7 @@ window.runISMusicTests = async () => {
       App.playTrack = play;
       assert(JSON.stringify(selected) === JSON.stringify([[1, true], [0, true], [1, true]]), "wrong queue order");
       state.tracks = [a, b];
+      state.myLibraryIds = library;
     });
 
     await test("personal libraries and playlists do not cross accounts", () => {
@@ -505,9 +514,15 @@ window.runISMusicTests = async () => {
         assert(tab.dataset.view === "registerArtist", "admin artist tab missing");
         assert(tab.getAttribute("aria-label") === "アーティスト編集", "admin artist edit label missing");
         assert(!document.getElementById("btnHeaderApprovals").classList.contains("hidden"), "admin header action missing");
+        assert(document.getElementById("navApprovals").querySelector("[data-approval-count]").textContent === String(AuthzPlugin.requests.length), "sidebar approval count missing");
+        assert(document.getElementById("btnHeaderApprovals").querySelector("[data-approval-count]").textContent === String(AuthzPlugin.requests.length), "header approval count missing");
+        assert(document.getElementById("headerActions").classList.contains("admin-actions"), "admin header layout missing");
         if (matchMedia(ISMusicConfig.mobileLayoutQuery).matches) {
           const label = tab.querySelector("span");
           assert(label.scrollWidth <= label.clientWidth, "admin artist tab label is clipped");
+          assert(getComputedStyle(document.querySelector(".header-approvals-label")).display !== "none", "mobile approval label hidden");
+          assert(getComputedStyle(document.querySelector("#btnHeaderApprovals .approval-count")).display !== "none", "mobile approval count hidden");
+          assert(document.querySelector(".sidebar-brand").getBoundingClientRect().right <= document.getElementById("headerActions").getBoundingClientRect().left, "mobile approval controls overlap the brand");
         }
         let opened = false;
         EditAndStampPlugin.openMyArtistOrRequest = async () => { opened = true; };
@@ -965,6 +980,7 @@ window.runISMusicTests = async () => {
 
     await test("track cards open details and mobile player opens as a sheet", async () => {
       const navigate = App.navigate;
+      const open = App.lyricsOpen;
       state.tracks = [a, b];
       App.navigate = original.navigate;
       original.navigate.call(App, "home");
@@ -972,7 +988,7 @@ window.runISMusicTests = async () => {
       assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "track details not opened");
       assert(document.getElementById("detailTitle").textContent === a.title, "wrong detail track");
       App.navigate("nowPlaying");
-      assert(App.lyricsOpen === !matchMedia(ISMusicConfig.mobileLayoutQuery).matches, "player did not use responsive lyrics default");
+      assert(App.lyricsOpen === open, "player did not preserve the lyrics state");
       await new Promise(resolve => setTimeout(resolve, 100));
       assert(document.body.classList.contains("player-expanded"), "player sheet not opened");
       assert(!document.getElementById("view-trackDetail").classList.contains("hidden"), "underlying detail hidden");
@@ -980,6 +996,26 @@ window.runISMusicTests = async () => {
       await new Promise(resolve => setTimeout(resolve, 400));
       assert(document.getElementById("view-nowPlaying").classList.contains("hidden"), "player sheet not closed");
       App.navigate = navigate;
+    });
+
+    await test("back controls are circular glass icon buttons with accessible labels", () => {
+      const section = document.getElementById("view-trackDetail"), hidden = section.classList.contains("hidden");
+      const theme = Preferences.theme;
+      section.classList.remove("hidden");
+      try {
+        const button = document.getElementById("btnCloseTrackDetail");
+        for (const value of ["black", "white", "aqua"]) {
+          Preferences.theme = value; Preferences.applyTheme();
+          const style = getComputedStyle(button), icon = button.querySelector("use");
+          assert(style.width === "44px" && style.height === "44px" && style.borderRadius === "50%", `${value} back button is not circular`);
+          assert(style.backdropFilter.includes("blur") && style.boxShadow !== "none", `${value} back button lacks glass and shadow`);
+          assert(button.textContent.trim() === "" && icon.getAttribute("href") === "#icon-back", "back button is not icon-only");
+          assert(button.getAttribute("aria-label") === "戻る" && button.title === "戻る", "back button lacks an accessible name");
+        }
+      } finally {
+        Preferences.theme = theme; Preferences.applyTheme();
+        section.classList.toggle("hidden", hidden);
+      }
     });
 
     await test("mobile tabs and mini player use matching pill shapes", () => {
@@ -1029,8 +1065,9 @@ window.runISMusicTests = async () => {
       const scroll = document.getElementById("lyricsContainer"), html = scroll.innerHTML;
       try {
         App.navigate = original.navigate;
+        App.setLyricsVisible(false);
         App.navigate("nowPlaying");
-        assert(!App.lyricsOpen, "mobile lyrics opened by default");
+        assert(!App.lyricsOpen, "closed mobile lyrics reopened");
         App.setLyricsVisible(true);
         scroll.innerHTML = Array.from({ length: 30 }, (_, i) => `<div class="lyric-line">歌詞 ${i + 1}</div>`).join("");
         await new Promise(resolve => setTimeout(resolve, 350));
@@ -1061,8 +1098,9 @@ window.runISMusicTests = async () => {
       const navigate = App.navigate, open = App.lyricsOpen;
       try {
         App.navigate = original.navigate;
+        App.setLyricsVisible(true);
         App.navigate("nowPlaying");
-        assert(App.lyricsOpen, "desktop lyrics did not open by default");
+        assert(App.lyricsOpen, "open desktop lyrics closed");
         await new Promise(resolve => setTimeout(resolve, 350));
         const rect = id => document.getElementById(id).getBoundingClientRect();
         const sheet = rect("view-nowPlaying"), art = rect("nowCover"), panel = rect("lyricsPanel"), title = rect("nowTitle");
@@ -1080,7 +1118,7 @@ window.runISMusicTests = async () => {
     });
 
     await test("active lyrics wrap without creating a horizontal scrollbar", () => {
-      const lyrics = state.parsedLyrics;
+      const lyrics = state.parsedLyrics, open = App.lyricsOpen;
       const box = document.getElementById("lyricsContainer");
       const sheet = document.getElementById("view-nowPlaying"), hidden = sheet.classList.contains("hidden");
       try {
@@ -1098,12 +1136,13 @@ window.runISMusicTests = async () => {
       } finally {
         state.parsedLyrics = lyrics;
         App.renderLyrics();
+        App.setLyricsVisible(open);
         sheet.classList.toggle("hidden", hidden);
       }
     });
 
     await test("focused lyrics align at the top and earlier lines scroll out of view", async () => {
-      const lyrics = state.parsedLyrics;
+      const lyrics = state.parsedLyrics, open = App.lyricsOpen;
       const box = document.getElementById("lyricsContainer");
       const sheet = document.getElementById("view-nowPlaying"), hidden = sheet.classList.contains("hidden");
       const match = window.matchMedia, behavior = box.style.scrollBehavior;
@@ -1126,6 +1165,7 @@ window.runISMusicTests = async () => {
       } finally {
         state.parsedLyrics = lyrics;
         App.renderLyrics();
+        App.setLyricsVisible(open);
         sheet.classList.toggle("hidden", hidden);
         window.matchMedia = match; box.style.scrollBehavior = behavior;
       }
@@ -1272,7 +1312,7 @@ window.runISMusicTests = async () => {
     state.parsedLyrics = original.lyrics; SearchPlugin.filters = original.filters; PlaylistPlugin.playlists = original.playlists;
     App.queue = original.queue; App.currentTrackId = original.current; App.playRequest = original.request;
     App.preview = original.preview; App.playCounted = original.counted; App.activeLibCat = original.category;
-    App.lyricsOpen = original.lyricsOpen;
+    App.setLyricsVisible(original.lyricsOpen, { persist: false });
     App.detailTrackId = original.detailTrackId; App.detailPrevView = original.detailPrevView;
     Preferences.uid = original.preferenceUid; Preferences.theme = original.theme; Preferences.repeat = original.repeat; Preferences.profileName = original.profile; Preferences.coverColor = original.coverColor; Preferences.write = original.preferenceWrite; Preferences.applyTheme();
     Preferences.profilePhoto = original.profilePhoto; Preferences.profilePhotoName = original.profilePhotoName; Preferences.avatarPreviewUrl = original.avatarPreview; Preferences.removeAvatar = original.removeAvatar; Preferences.syncHeader(state.currentUser); Preferences.syncAvatarPreview();
@@ -1297,6 +1337,7 @@ window.runISMusicTests = async () => {
     EditAndStampPlugin.lines = original.stamp; EditAndStampPlugin.cursorIndex = original.stampIndex;
     document.getElementById("tLyrics").value = original.stampText;
     for (const [key, value] of savedPersonal) if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+    for (const [key, value] of savedLyrics) if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
     if (legacy === null) localStorage.removeItem(Store.LEGACY_OWNER_KEY); else localStorage.setItem(Store.LEGACY_OWNER_KEY, legacy);
     App.renderAll();
     original.navigate.call(App, original.view);

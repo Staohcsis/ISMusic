@@ -42,10 +42,11 @@
 
 - ブラウザーの回帰テスト: `tests/browser-tests.js`
 - Google ログインフローの回帰テスト: `node tests/auth-flow.test.cjs`
-- ライブラリ同期・アルバムの回帰テスト: `node tests/library-albums.test.cjs`
+- ライブラリ同期・登録済み楽曲のみの表示・アルバム・戻るボタンの回帰テスト: `node tests/library-albums.test.cjs`
 - ホームおすすめ・検索の回帰テスト: `node tests/discovery.test.cjs`
 - アカウント削除の回帰テスト: `node tests/account-deletion.test.cjs`
-- アカウントのアーティスト申請と歌詞表示の回帰テスト: `node tests/account-lyrics.test.cjs`
+- アカウントのアーティスト申請と歌詞表示（初期表示・再生中タブの開閉と曲変更時の状態保持）の回帰テスト: `node tests/account-lyrics.test.cjs`
+- 管理者専用の承認待ち通知（件数・権限・表示位置）の回帰テスト: `node tests/approval-notifications.test.cjs`
 - 音量の保存・復元の回帰テスト: `node tests/volume.test.cjs`
 - 音源ファイル選択の回帰テスト: `node tests/audio-picker.test.cjs`（iPhone 実機の選択画面は別途確認してください）
 - GAS 権限チェックの回帰テスト: `node tests/gas-permissions.test.cjs`（ネットワーク不要のモックテスト。実環境の認証・Drive操作は別途確認してください）

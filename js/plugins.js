@@ -202,6 +202,10 @@ const PlaylistPlugin = {
     this.save(false);
   },
   reset() { this.playlists = [{ id: "pl_default", name: "お気に入り", trackIds: [] }]; },
+  libraryTrackIds(pl) {
+    const tracks = new Set(Store.state.tracks.filter(track => Store.isInLibrary(track.id)).map(track => track.id));
+    return pl.trackIds.filter(id => tracks.has(id));
+  },
   save(sync = true) {
     const key = Store.personalKey(this.PLAYLIST_KEY);
     if (!key) return;
@@ -224,7 +228,7 @@ const PlaylistPlugin = {
       </div>
       <div style="display:flex;flex-direction:column;gap:12px;">
         ${this.playlists.map(pl => {
-          const count = pl.trackIds.filter(id => Store.state.tracks.some(t => t.id === id)).length;
+          const count = this.libraryTrackIds(pl).length;
           return `
             <div class="form-card" style="max-width:none;padding:16px;">
               <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -259,7 +263,7 @@ const PlaylistPlugin = {
   play(plId) {
     const pl = this.playlists.find(p => p.id === plId);
     if (!pl || !pl.trackIds.length) return;
-    const ids = pl.trackIds.filter(id => Store.state.tracks.some(t => t.id === id));
+    const ids = this.libraryTrackIds(pl);
     if (!ids.length) return Utils.toast("プレイリストに再生できる曲がありません。");
     App.queue = ids;
     const idx = Store.state.tracks.findIndex(t => t.id === ids[0]);

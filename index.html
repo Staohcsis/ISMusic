@@ -22,6 +22,7 @@
     <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
     <symbol id="icon-prev" viewBox="0 0 24 24"><path d="M5 5v14m14-14L8 12l11 7Z"/></symbol>
     <symbol id="icon-next" viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7Z"/></symbol>
+    <symbol id="icon-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
     <symbol id="icon-lyrics" viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
     <symbol id="icon-volume" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9ZM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
@@ -65,8 +66,8 @@
         <div class="nav-divider"></div>
         <button class="nav-btn hidden" id="navUploadTrack" data-view="uploadTrack"><svg class="icon" aria-hidden="true"><use href="#icon-upload"></use></svg><span>楽曲を投稿</span></button>
         <button class="nav-btn" id="navArtistManage" data-view="registerArtist"><svg class="icon" aria-hidden="true"><use href="#icon-artist"></use></svg><span>アーティスト申請</span></button>
-        <button class="nav-btn hidden" id="navApprovals" data-view="approvals"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>承認待ち</span></button>
         <button class="nav-btn" data-view="account"><svg class="icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>アカウント</span></button>
+        <button class="nav-btn approval-nav hidden" id="navApprovals" data-view="approvals" aria-label="承認待ちの申請はありません"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span data-approval-label>承認待ち</span><span class="approval-count" data-approval-count aria-hidden="true">0</span></button>
       </nav>
       <div class="auth-box" id="authBox">
         <button class="sidebar-account" id="btnGoogleLogin" type="button"><span class="sidebar-avatar" aria-hidden="true"><img id="sidebarAvatarImage" class="hidden" alt=""><span id="sidebarAvatarInitial">G</span></span><span id="sidebarUserName">Googleでログイン</span></button>
@@ -113,7 +114,7 @@
       </section>
 
       <section id="view-homeMore" class="hidden">
-        <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" data-action="navigate" data-view="home">← ホームへ戻る</button><h1 class="page-title" id="homeMoreTitle">もっと見る</h1></div>
+        <div class="page-header"><button type="button" class="btn btn-sm back-btn" data-action="navigate" data-view="home" aria-label="ホームへ戻る" title="ホームへ戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><h1 class="page-title" id="homeMoreTitle">もっと見る</h1></div>
         <div class="grid-cards" id="homeMoreGrid"></div>
       </section>
 
@@ -138,7 +139,7 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">ライブラリ</h1>
-            <p class="page-sub">登録した楽曲やプレイリストを同じアカウントの端末間で同期し、ダウンロード済み音源を管理できます。</p>
+            <p class="page-sub">ライブラリに追加した楽曲とプレイリストを同じアカウントの端末間で同期し、登録済みのダウンロード音源を管理できます。</p>
           </div>
           <button type="button" class="btn btn-sm btn-ghost" id="btnClearAllCache">ダウンロード全削除</button>
         </div>
@@ -194,7 +195,7 @@
       <!-- 再生中・歌詞 -->
       <section id="view-nowPlaying" class="hidden">
         <div class="now-heading">
-          <button type="button" class="btn btn-sm btn-ghost" id="btnClosePlayer">← 戻る</button>
+          <button type="button" class="btn btn-sm back-btn" id="btnClosePlayer" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button>
           <span class="eyebrow">NOW PLAYING</span>
           <button type="button" class="sheet-handle" id="nowPlayingHandle" aria-label="再生画面を閉じる"></button>
         </div>
@@ -218,7 +219,7 @@
       </section>
 
       <section id="view-trackDetail" class="hidden">
-        <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseTrackDetail">← 戻る</button><span class="eyebrow">TRACK DETAILS</span></div>
+        <div class="page-header"><button type="button" class="btn btn-sm back-btn" id="btnCloseTrackDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">TRACK DETAILS</span></div>
         <div class="track-detail"><div class="detail-cover" id="detailCover">No Cover</div><div class="detail-info"><h1 id="detailTitle">楽曲詳細</h1><p><button type="button" class="text-action" id="detailArtist">—</button></p><div id="detailBadges"></div><p id="detailDesc"></p><div class="detail-actions"><button type="button" class="btn" id="detailPlay"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailLibrary" aria-label="ライブラリに追加"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button><button type="button" class="btn btn-ghost detail-icon-btn" id="detailDownload" aria-label="ダウンロード"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg></button></div></div></div>
         <div class="detail-actions hidden" id="detailAlbums" aria-label="収録アルバム"></div>
         <div class="album-track-list" id="detailTracks" aria-label="収録曲"></div>
@@ -226,14 +227,14 @@
       </section>
 
       <section id="view-artistDetail" class="hidden">
-        <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseArtistDetail">← 戻る</button><span class="eyebrow">ARTIST</span></div>
+        <div class="page-header"><button type="button" class="btn btn-sm back-btn" id="btnCloseArtistDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">ARTIST</span></div>
         <div class="track-detail"><div class="detail-cover artist-detail-cover" id="artistDetailCover">No Photo</div><div class="detail-info"><h1 id="artistDetailName">アーティスト</h1><p id="artistDetailBio"></p><div class="detail-actions"><button type="button" class="btn hidden" id="btnArtistCreateAlbum">＋ アルバムを作成</button><button type="button" class="btn btn-ghost hidden" id="btnArtistEdit">アーティスト編集</button></div></div></div>
         <div class="section-title section-heading"><div><span class="section-kicker">ALBUMS</span>アルバム</div></div><div class="grid-cards" id="artistDetailAlbums"></div>
         <div class="section-title section-heading"><div><span class="section-kicker">TRACKS</span>楽曲</div></div><div class="grid-cards" id="artistDetailTracks"></div>
       </section>
 
       <section id="view-albumDetail" class="hidden">
-        <div class="page-header"><button type="button" class="btn btn-sm btn-ghost" id="btnCloseAlbumDetail">← 戻る</button><span class="eyebrow">ALBUM</span></div>
+        <div class="page-header"><button type="button" class="btn btn-sm back-btn" id="btnCloseAlbumDetail" aria-label="戻る" title="戻る"><svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg></button><span class="eyebrow">ALBUM</span></div>
         <div class="track-detail"><div class="detail-cover" id="albumDetailCover">No Cover</div><div class="detail-info"><h1 id="albumDetailName">アルバム</h1><p><button type="button" class="text-action" id="albumDetailArtist">—</button></p><p id="albumDetailDescription"></p><div class="detail-actions"><button type="button" class="btn" id="btnAlbumPlay" disabled><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>再生</button><button type="button" class="btn hidden" id="btnAlbumEdit">アルバムを編集</button><button type="button" class="btn btn-danger hidden" id="btnAlbumDelete">削除</button></div></div></div>
         <div class="section-title section-heading"><div><span class="section-kicker">TRACKS</span>収録曲</div></div><div class="album-track-list" id="albumDetailTracks"></div>
         <p class="release-date" id="albumReleaseDate">公開日：不明</p>
@@ -419,12 +420,13 @@
     </main>
   </div>
 
-  <div class="header-actions">
-    <button type="button" class="header-approvals hidden" id="btnHeaderApprovals" aria-label="承認管理" title="承認管理"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span class="header-approvals-label">承認管理</span></button>
+  <div class="header-actions" id="headerActions">
+    <button type="button" class="header-approvals hidden" id="btnHeaderApprovals" aria-label="承認待ちの申請はありません" title="承認待ちの申請はありません"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span class="header-approvals-label" data-approval-label>承認待ち</span><span class="approval-count" data-approval-count aria-hidden="true">0</span></button>
     <button type="button" class="header-account hidden" id="btnMobileLogout" aria-label="アカウント設定">
       <span id="headerUserName">アカウント</span><span class="header-avatar" aria-hidden="true"><img id="headerAvatarImage" class="hidden" alt=""><span id="headerAvatarInitial">G</span></span>
     </button>
   </div>
+  <div class="sr-only hidden" id="approvalNotificationStatus" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <div class="context-menu hidden" id="trackMenu"></div>
   <div class="toast hidden" id="toastEl" role="status" aria-live="polite"></div>

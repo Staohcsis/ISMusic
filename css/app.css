@@ -90,6 +90,10 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .nav-btn:hover { background: rgba(255,255,255,0.06); color: var(--text-main); }
 .nav-btn.active { background: rgba(250,45,72,0.16); color: var(--accent); font-weight: 600; }
 .nav-btn .icon { width: 19px; height: 19px; }
+.approval-nav { margin: 4px 4px 0; padding: 10px; border: 1px solid var(--border); background: var(--bg-card); font-size: 0.82rem; }
+.approval-nav .icon { color: var(--accent); }
+.approval-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; margin-left: auto; border-radius: 999px; background: var(--border); color: var(--text-sub); font-size: 0.72rem; font-weight: 700; line-height: 1; }
+[data-pending="true"] .approval-count { background: var(--accent); color: #fff; }
 .mobile-nav { display: none; }
 
 .auth-box {
@@ -155,6 +159,10 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
   color: var(--text-main);
 }
 .btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,0.14); }
+.btn.back-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; flex: 0 0 44px; padding: 0; border: 1px solid var(--back-border); border-radius: 50%; background: var(--back-bg); color: var(--text-main); box-shadow: var(--back-shadow); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); transition: background 0.15s, transform 0.15s; }
+.btn.back-btn:hover:not(:disabled) { background: var(--back-hover-bg); }
+.btn.back-btn:active:not(:disabled) { transform: scale(0.94); }
+.btn.back-btn .icon { width: 22px; height: 22px; stroke-width: 2.2; }
 .btn-danger {
   background: rgba(255, 75, 75, 0.16);
   color: #ff6b6b;
@@ -598,6 +606,8 @@ input[type="range"] {
 :root {
   --ghost: rgba(255,255,255,0.08);
   --hover: rgba(255,255,255,0.06);
+  --back-bg: rgba(35,35,45,0.65); --back-hover-bg: rgba(55,55,68,0.8); --back-border: rgba(255,255,255,0.18);
+  --back-shadow: 0 8px 22px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08);
   --input-bg: #121216;
   --panel: rgba(255,255,255,0.015);
   --cover-bg: #2b2b34;
@@ -629,6 +639,8 @@ input[type="range"] {
   --bg-base: #f6f7fb; --bg-sidebar: rgba(255,255,255,0.78); --bg-card: rgba(255,255,255,0.82); --bg-card-hover: rgba(238,242,248,0.9); --bg-player: rgba(255,255,255,0.82);
   --border: rgba(20,30,50,0.13); --text-main: #172033; --text-sub: #566176; --accent: #d91f49; --accent-hover: #bc153d; --ok: #16713a;
   --ghost: rgba(20,30,50,0.07); --hover: rgba(20,30,50,0.05); --input-bg: #f4f6fa; --panel: rgba(20,30,50,0.025); --cover-bg: #e6eaf2;
+  --back-bg: rgba(255,255,255,0.65); --back-hover-bg: rgba(255,255,255,0.85); --back-border: rgba(20,30,50,0.18);
+  --back-shadow: 0 8px 22px rgba(20,30,50,0.18), inset 0 1px 0 rgba(255,255,255,0.75);
   --menu-bg: rgba(255,255,255,0.94); --menu-hover: rgba(20,30,50,0.08); --menu-danger: #b42338;
   --stamp-bg: rgba(255,255,255,0.8); --stamp-row: rgba(20,30,50,0.04); --notice-bg: rgba(255,255,255,0.96);
 }
@@ -657,6 +669,8 @@ input[type="range"] {
   --bg-base: #f6f9fc; --bg-sidebar: rgba(255,255,255,0.58); --bg-card: rgba(255,255,255,0.52); --bg-card-hover: rgba(255,255,255,0.75); --bg-player: rgba(255,255,255,0.68);
   --border: rgba(30,75,95,0.14); --text-main: #172e3a; --text-sub: #526b78; --accent: #087f8c; --accent-hover: #066674; --ok: #16713a;
   --ghost: rgba(255,255,255,0.55); --hover: rgba(255,255,255,0.55); --input-bg: rgba(255,255,255,0.65); --panel: rgba(255,255,255,0.35); --cover-bg: #e4edf2;
+  --back-bg: rgba(255,255,255,0.65); --back-hover-bg: rgba(255,255,255,0.85); --back-border: rgba(30,75,95,0.2);
+  --back-shadow: 0 8px 22px rgba(27,72,90,0.18), inset 0 1px 0 rgba(255,255,255,0.75);
   --menu-bg: rgba(255,255,255,0.92); --menu-hover: rgba(20,60,75,0.08); --menu-danger: #b42338;
   --stamp-bg: rgba(255,255,255,0.65); --stamp-row: rgba(20,60,75,0.05); --notice-bg: rgba(255,255,255,0.94);
 }
@@ -722,6 +736,8 @@ input, select, textarea { background: var(--input-bg); }
 .header-account { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-card); color: var(--text-main); cursor: pointer; font: inherit; font-size: 0.82rem; width: max-content; max-width: 240px; }
 .header-approvals { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-card); color: var(--text-main); cursor: pointer; font: inherit; font-size: 0.78rem; white-space: nowrap; }
 .header-approvals .icon { width: 18px; height: 18px; }
+.header-approvals[data-pending="true"] { border-color: var(--accent); }
+.header-approvals .approval-count { margin-left: 0; }
 .header-account > span:first-child { max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .header-avatar { width: 34px; height: 34px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--accent); color: #fff; font-weight: 700; flex-shrink: 0; }
 .header-avatar img { width: 100%; height: 100%; object-fit: cover; }
@@ -795,8 +811,8 @@ body.player-expanded .player-bar { display: none; }
   .sidebar .nav-group { display: none; }
   .header-actions { top: calc(10px + env(safe-area-inset-top, 0px)); right: 12px; display: flex; }
   .header-account { padding: 4px 6px 4px 10px; }
-  .header-approvals { min-height: 38px; padding: 8px; }
-  .header-approvals-label { display: none; }
+  .header-approvals { min-height: 38px; padding: 6px 8px; flex-shrink: 0; }
+  .header-approvals-label { display: block; }
   .sidebar-brand .brand-label, .sidebar-brand .brand-role { display: none; }
   .header-account > span:first-child { max-width: 120px; }
   .header-avatar { width: 30px; height: 30px; }
@@ -850,4 +866,9 @@ body.player-expanded .player-bar { display: none; }
   .hero-art .hero-ring { display: none; }
   .hero-app-icon { width: 64px; height: 64px; border-radius: 14px; }
   .hero-copy { padding-right: 52px; }
+}
+
+@media (max-width: 480px) {
+  .header-actions.admin-actions .header-account > span:first-child { display: none; }
+  .header-actions.admin-actions .header-account { padding: 4px; }
 }
