@@ -104,6 +104,13 @@ service cloud.firestore {
         && request.resource.data.addedAt is int && request.resource.data.addedAt >= 0;
     }
 
+    match /userLibraries/{uid}/albums/{albumId} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['addedAt'])
+        && request.resource.data.addedAt is int && request.resource.data.addedAt >= 0;
+    }
+
     match /userLibraries/{uid}/playlists/{playlistId} {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid

@@ -338,8 +338,8 @@
             const myPlays = await this.db.collection("playStats").doc(uid).collection("tracks").get();
             refs.push(...myPlays.docs.map(d => d.ref), this.db.collection("playStats").doc(uid));
             const library = this.db.collection("userLibraries").doc(uid);
-            const [libraryTracks, playlists] = await Promise.all([library.collection("tracks").get(), library.collection("playlists").get()]);
-            refs.push(...libraryTracks.docs.map(d => d.ref), ...playlists.docs.map(d => d.ref));
+            const [libraryTracks, libraryAlbums, playlists] = await Promise.all([library.collection("tracks").get(), library.collection("albums").get(), library.collection("playlists").get()]);
+            refs.push(...libraryTracks.docs.map(d => d.ref), ...libraryAlbums.docs.map(d => d.ref), ...playlists.docs.map(d => d.ref));
             refs.push(this.db.collection("approvedPublishers").doc(uid));
             refs.push(this.db.collection("userProfiles").doc(uid));
             if (DRIVE_UPLOAD_WEBHOOK_URL && (myTracks.docs.length || myArtists.docs.length || myAlbums.docs.length)) {
@@ -637,14 +637,16 @@
 
     subscribePersonalLibrary(uid) {
       const library = this.db.collection("userLibraries").doc(uid);
-      for (const kind of ["tracks", "playlists"]) {
+      for (const kind of ["tracks", "albums", "playlists"]) {
         const key = `${uid}:${kind}`;
         const unsubscribe = library.collection(kind).onSnapshot(snap => {
           if (Store.state.currentUser?.uid !== uid || snap.metadata?.fromCache) return;
           const items = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
           if (!localStorage.getItem(`ismusic_v3_library_migrated_${key}`)) {
             const existing = new Set(items.map(item => item.id));
-            const local = kind === "tracks" ? Store.state.myLibraryIds.map(id => ({ id, addedAt: Store.state.myLibraryAddedAt[id] || Date.now() })) : PlaylistPlugin.playlists.filter(item => item.id !== "pl_default" || item.trackIds.length);
+            const local = kind === "tracks" ? Store.state.myLibraryIds.map(id => ({ id, addedAt: Store.state.myLibraryAddedAt[id] || Date.now() })) :
+              kind === "albums" ? Store.state.myLibraryAlbumIds.map(id => ({ id, addedAt: Store.state.myLibraryAlbumAddedAt[id] || Date.now() })) :
+              PlaylistPlugin.playlists.filter(item => item.id !== "pl_default" || item.trackIds.length);
             for (const item of local) {
               if (existing.has(item.id)) continue;
               const { id, ...value } = item;

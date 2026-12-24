@@ -164,13 +164,18 @@ test("profile avatars are private and writable only by their owner", async () =>
   assert.equal((await request("PATCH", path, { photoUrl: "https://public.invalid/avatar" }, "avatar-user", ["photoUrl"])).status, 403);
 });
 
-test("library tracks and playlists are private and writable only by their owner", async () => {
+test("library tracks, albums and playlists are private and writable only by their owner", async () => {
   const trackPath = "userLibraries/library-user/tracks/song";
+  const albumPath = "userLibraries/library-user/albums/album";
   const playlistPath = "userLibraries/library-user/playlists/list";
   await request("DELETE", trackPath);
   await request("DELETE", playlistPath);
   assert.equal((await create(trackPath, { addedAt: 123 }, "library-user")).status, 200);
   assert.equal((await request("GET", trackPath, null, "library-user")).status, 200);
+  assert.equal((await create(albumPath, { addedAt: 123 }, "library-user")).status, 200);
+  assert.equal((await request("GET", albumPath, null, "library-user")).status, 200);
+  assert.equal((await request("GET", albumPath, null, "stranger")).status, 403);
+  assert.equal((await request("PATCH", albumPath, { addedAt: "invalid" }, "library-user", ["addedAt"])).status, 403);
   assert.equal((await request("GET", trackPath, null, "stranger")).status, 403);
   assert.equal((await request("PATCH", trackPath, { addedAt: 456 }, "stranger", ["addedAt"])).status, 403);
   assert.equal((await create(playlistPath, { name: "Road", trackIds: ["song"], updatedAt: 1 }, "library-user")).status, 200);

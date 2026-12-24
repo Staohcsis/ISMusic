@@ -15,7 +15,7 @@ const tracks = [
 const albums = [{ id: "night", name: "Night Drive", artistId: "a", description: "Aurora journeys", trackIds: ["one"] }, { id: "empty", name: "Empty Album", artistId: "b", description: "Hidden phrase", trackIds: [] }];
 
 function setup() {
-  const elements = new Map(), types = ["all", "tracks", "albums", "artists"].map(type => {
+  const elements = new Map(), playback = [], types = ["all", "tracks", "albums", "artists"].map(type => {
     const button = element(`type-${type}`);
     button.dataset.searchType = type;
     return button;
@@ -25,12 +25,12 @@ function setup() {
       const classes = new Set(), listeners = {};
       elements.set(id, { id, innerHTML: "", textContent: "", value: "", dataset: {}, disabled: false, listeners,
         classList: { add: value => classes.add(value), remove: value => classes.delete(value), contains: value => classes.has(value), toggle: (value, force) => force ? classes.add(value) : classes.delete(value) },
-        setAttribute(name, value) { this[name] = value; }, addEventListener: (type, fn) => { listeners[type] = fn; }, click: () => listeners.click?.() });
+        setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }, querySelector: () => null, addEventListener: (type, fn) => { listeners[type] = fn; }, click: () => listeners.click?.() });
     }
     return elements.get(id);
   }
   const context = vm.createContext({
-    document: { getElementById: element, querySelector: () => null, querySelectorAll: selector => selector === "[data-search-type]" ? types : [] },
+    document: { getElementById: element, body: element("body"), querySelector: () => null, querySelectorAll: selector => selector === "[data-search-type]" ? types : selector === "[data-playback-track]" ? playback : [] },
     StorageEngine: { savedIds: new Set(), syncingIds: new Set() },
     Utils: { esc: value => String(value ?? ""), shuffle: items => [...items], emptyState: title => title, fmtTime: value => String(value), toast: () => {}, releaseDate: dateUtils.releaseDate, releaseDateParts: dateUtils.releaseDateParts, releaseDateHtml: dateUtils.releaseDateHtml },
     ISMusicConfig: { driveAccess: "public" }, console
@@ -45,7 +45,7 @@ function setup() {
   Store.state.albums = albums.map(item => ({ ...item }));
   App.navigate = view => { App.view = view; if (view === "search") Search.applyFilters(); };
   Search.init();
-  return { Store, App, Search, get: element, types };
+  return { Store, App, Search, get: element, types, playback };
 }
 
 test("home removes Discover and new releases contains a pickup block at the top", () => {
@@ -124,12 +124,48 @@ test("track filters stay exact and empty searches show explicit category feedbac
 test("track cards show only title and artist and expose long-press instead of direct playback", () => {
   const { App } = setup();
   const html = App.trackCardHtml({ ...tracks[0], genre: "Rock", playCount: 10 }, 0);
-  assert.match(html, /data-action="track" data-track-id="one" data-track-menu/);
+  assert.match(html, /data-action="track" data-playback-track data-track-id="one" data-track-menu/);
   assert.match(html, /class="card-title">Aurora Song/);
   assert.match(html, /class="card-meta">North/);
   assert.doesNotMatch(html, /card-play|more-btn|badge|Night Drive|Rock|>10</);
-  assert.doesNotMatch(App.albumTrackHtml(tracks[0], 0), /data-action="menu"/);
+  assert.match(App.albumTrackHtml(tracks[0], 0), /data-action="menu"/);
   assert.match(App.albumTrackHtml(tracks[0], 0), /data-track-menu/);
+});
+
+test("current track cards and album rows expose a themed three-bar playback indicator", () => {
+  const { App, get, playback } = setup();
+  const card = App.trackCardHtml(tracks[0], 0);
+  assert.match(card, /data-playback-track/);
+  assert.match(card, /class="playback-indicator" aria-hidden="true"><i><\/i><i><\/i><i><\/i>/);
+  App.currentTrackId = "one";
+  assert.match(App.trackCardHtml(tracks[0], 0), /class="track-card is-current-track"/);
+  assert.match(App.albumTrackHtml(tracks[0], 0), /class="album-track is-current-track"/);
+  assert.match(App.albumTrackHtml(tracks[0], 0), /aria-current="true"/);
+  assert.doesNotMatch(App.trackCardHtml(tracks[1], 1), /is-current-track/);
+  const one = get("playback-one"), two = get("playback-two"), duplicate = get("playback-duplicate");
+  [one, duplicate].forEach(el => { el.dataset.trackId = "one"; });
+  two.dataset.trackId = "two";
+  playback.push(one, two, duplicate);
+  App.syncTrackPlayback();
+  assert.equal(one["aria-current"], "true");
+  assert.equal(duplicate.classList.contains("is-current-track"), true);
+  assert.equal(two.classList.contains("is-current-track"), false);
+  App.setPlayButton(true);
+  assert.equal(get("body").classList.contains("track-playing"), true);
+  App.currentTrackId = "two";
+  App.syncTrackPlayback();
+  assert.equal(one["aria-current"], undefined);
+  assert.equal(two["aria-current"], "true");
+  App.setPlayButton(false);
+  assert.equal(get("body").classList.contains("track-playing"), false);
+  assert.equal(two.classList.contains("is-current-track"), true);
+  App.currentTrackId = null;
+  App.syncTrackPlayback();
+  assert.equal(two["aria-current"], undefined);
+  const css = fs.readFileSync(path.join(__dirname, "..", "css", "app.css"), "utf8");
+  assert.match(css, /\.playback-indicator \{[^}]*color: var\(--accent\)/);
+  assert.match(css, /\.track-playing \.is-current-track \.playback-indicator i \{ animation: playback-equalizer/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
 });
 
 test("typing a query updates all categories and reset restores track browsing", () => {
@@ -192,7 +228,7 @@ test("home rows show at most ten and more opens the full ordered collection", ()
   const { Store, App, get } = setup();
   Store.state.tracks = Array.from({ length: 12 }, (_, index) => ({ id: `t${index}`, title: `Track ${index}`, artistId: "a", album: "Single", genre: "Rock", createdAt: index, playCount: index }));
   App.renderHome();
-  const count = id => (get(id).innerHTML.match(/data-action="track" data-track-id=/g) || []).length;
+  const count = id => (get(id).innerHTML.match(/data-action="track" data-playback-track data-track-id=/g) || []).length;
   assert.equal(count("homeRecGrid"), 10);
   assert.equal(count("homePopularGrid"), 10);
   assert.equal(get("homeRecMore").classList.contains("hidden"), false);

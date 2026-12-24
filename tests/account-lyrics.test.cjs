@@ -208,8 +208,10 @@ test("interlude dots fade sequentially and the last dot stays fully visible befo
   assert.deepEqual(JSON.parse(JSON.stringify(app.lyricInterludeTiming(2))), { start: 3, end: 6 });
   assert.deepEqual(JSON.parse(JSON.stringify(app.lyricInterludeTiming(1))), { start: 3, end: 6 });
   const css = fs.readFileSync(path.join(__dirname, "..", "css", "app.css"), "utf8");
-  assert.match(css, /\.lyric-interlude \{ height: 0;[^}]*margin-block: -9px;[^}]*transition: height 0\.3s ease/);
+  assert.match(css, /\.lyric-interlude \{ height: 0;[^}]*margin-block: -9px;[^}]*letter-spacing: 0\.2em; \}/);
+  assert.doesNotMatch(css.match(/\.lyric-interlude \{[^}]+\}/)?.[0] || "", /transition:/);
   assert.match(css, /\.lyric-interlude\.active \{ height: 2\.1em;[^}]*visibility: visible/);
+  assert.match(css.match(/\.lyric-interlude\.active \{[^}]+\}/)?.[0] || "", /transition: height 0\.3s ease/);
   assert.match(css, /\.interlude-dot \{ opacity: var\(--dot-opacity, 0\.22\); transition: opacity 0\.16s linear; \}/);
 });
 
@@ -325,6 +327,26 @@ test("closing the player returns focus before hiding it and restores inert state
   assert.equal(sheet.getAttribute("aria-hidden"), "true");
   a.app.navigate("nowPlaying");
   assert.equal(sheet.inert, false);
+});
+
+test("track descriptions only expose expansion when mobile text overflows three lines", () => {
+  const a = setup(), app = vm.runInContext("App", a.context);
+  const desc = a.get("detailDesc"), button = a.get("detailDescToggle");
+  a.context.getComputedStyle = () => ({ lineHeight: "20px" });
+  a.context.ISMusicConfig.mobileLayoutQuery = "";
+  a.setMobile(true);
+  desc.textContent = "Long description";
+  desc.scrollHeight = 80;
+  app.syncDetailDescription();
+  assert.equal(button.classList.contains("hidden"), false);
+  assert.equal(button.getAttribute("aria-expanded"), "false");
+  app.detailDescriptionExpanded = true;
+  app.syncDetailDescription();
+  assert.equal(desc.classList.contains("expanded"), true);
+  assert.equal(button.textContent, "閉じる");
+  desc.scrollHeight = 60;
+  app.syncDetailDescription();
+  assert.equal(button.classList.contains("hidden"), true);
 });
 
 test("lyrics choices survive reloads and account changes while each layout keeps its own default", async () => {

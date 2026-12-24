@@ -15,6 +15,8 @@ const Store = {
     albums: [],
     myLibraryIds: [],
     myLibraryAddedAt: {},
+    myLibraryAlbumIds: [],
+    myLibraryAlbumAddedAt: {},
     playCounts: {},
     genreCounts: {},
     totalPlayCount: 0,
@@ -100,6 +102,8 @@ const Store = {
     this.state.currentUser = user || null;
     this.state.myLibraryIds = [];
     this.state.myLibraryAddedAt = {};
+    this.state.myLibraryAlbumIds = [];
+    this.state.myLibraryAlbumAddedAt = {};
     this.state.playCounts = {};
     this.state.genreCounts = {};
     this.state.totalPlayCount = 0;
@@ -123,6 +127,8 @@ const Store = {
         const lib = JSON.parse(libRaw);
         this.state.myLibraryIds = Array.isArray(lib.ids) ? lib.ids : [];
         this.state.myLibraryAddedAt = lib.addedAt || {};
+        this.state.myLibraryAlbumIds = Array.isArray(lib.albumIds) ? lib.albumIds : [];
+        this.state.myLibraryAlbumAddedAt = lib.albumAddedAt || {};
       }
       const playRaw = localStorage.getItem(this.personalKey(this.PLAY_KEY, uid)) || (legacy && localStorage.getItem(this.PLAY_KEY));
       if (playRaw) {
@@ -170,10 +176,15 @@ const Store = {
         const oldIds = Array.isArray(previous.ids) ? previous.ids : [];
         oldIds.filter(id => !this.state.myLibraryIds.includes(id)).forEach(id => this.queueLibraryChange("tracks", id, null));
         this.state.myLibraryIds.filter(id => !oldIds.includes(id)).forEach(id => this.queueLibraryChange("tracks", id, { addedAt: this.state.myLibraryAddedAt[id] || Date.now() }));
+        const oldAlbums = Array.isArray(previous.albumIds) ? previous.albumIds : [];
+        oldAlbums.filter(id => !this.state.myLibraryAlbumIds.includes(id)).forEach(id => this.queueLibraryChange("albums", id, null));
+        this.state.myLibraryAlbumIds.filter(id => !oldAlbums.includes(id)).forEach(id => this.queueLibraryChange("albums", id, { addedAt: this.state.myLibraryAlbumAddedAt[id] || Date.now() }));
       }
       localStorage.setItem(key, JSON.stringify({
         ids: this.state.myLibraryIds,
-        addedAt: this.state.myLibraryAddedAt
+        addedAt: this.state.myLibraryAddedAt,
+        albumIds: this.state.myLibraryAlbumIds,
+        albumAddedAt: this.state.myLibraryAlbumAddedAt
       }));
     } catch (e) { console.warn("library save failed", e); }
   },
@@ -217,6 +228,11 @@ const Store = {
       values.forEach((value, id) => { this.state.myLibraryAddedAt[id] = Number(value.addedAt) || Date.now(); });
       this.state.myLibraryIds = [...values.keys()].sort((a, b) => this.state.myLibraryAddedAt[b] - this.state.myLibraryAddedAt[a]);
       this.saveLibrary(false);
+    } else if (kind === "albums") {
+      this.state.myLibraryAlbumAddedAt = {};
+      values.forEach((value, id) => { this.state.myLibraryAlbumAddedAt[id] = Number(value.addedAt) || Date.now(); });
+      this.state.myLibraryAlbumIds = [...values.keys()].sort((a, b) => this.state.myLibraryAlbumAddedAt[b] - this.state.myLibraryAlbumAddedAt[a]);
+      this.saveLibrary(false);
     } else {
       window.PlaylistPlugin?.applyCloudPlaylists([...values.values()]);
     }
@@ -237,7 +253,7 @@ const Store = {
     if (!uid) return;
     [this.LIB_KEY, this.PLAY_KEY, this.LIB_SYNC_KEY, window.PlaylistPlugin?.PLAYLIST_KEY].filter(Boolean)
       .forEach(key => localStorage.removeItem(this.personalKey(key, uid)));
-    ["tracks", "playlists"].forEach(kind => localStorage.removeItem(`ismusic_v3_library_migrated_${uid}:${kind}`));
+    ["tracks", "albums", "playlists"].forEach(kind => localStorage.removeItem(`ismusic_v3_library_migrated_${uid}:${kind}`));
     if (localStorage.getItem(this.LEGACY_OWNER_KEY) === uid) {
       [this.LIB_KEY, this.PLAY_KEY, window.PlaylistPlugin?.PLAYLIST_KEY].filter(Boolean)
         .forEach(key => localStorage.removeItem(key));
@@ -245,6 +261,8 @@ const Store = {
     }
     this.state.myLibraryIds = [];
     this.state.myLibraryAddedAt = {};
+    this.state.myLibraryAlbumIds = [];
+    this.state.myLibraryAlbumAddedAt = {};
     this.state.playCounts = {};
     this.state.genreCounts = {};
     this.state.totalPlayCount = 0;
@@ -253,6 +271,30 @@ const Store = {
   },
   isInLibrary(trackId) {
     return this.state.myLibraryIds.includes(trackId);
+  },
+  albumLibraryKey(album) {
+    if (!album) return "";
+    return album.id || (album.artistId && album.name ? `legacy:${album.artistId}:${encodeURIComponent(album.name)}` : "");
+  },
+  isAlbumInLibrary(album) {
+    const key = this.albumLibraryKey(album);
+    return Boolean(key && this.state.myLibraryAlbumIds.includes(key));
+  },
+  toggleAlbumLibrary(album) {
+    const key = this.albumLibraryKey(album);
+    if (!key) return;
+    if (this.isAlbumInLibrary(album)) {
+      if (!Utils.confirmDanger("このアルバムをライブラリから削除しますか？", "収録曲のライブラリ登録やダウンロードは削除されません。")) return;
+      this.state.myLibraryAlbumIds = this.state.myLibraryAlbumIds.filter(id => id !== key);
+      delete this.state.myLibraryAlbumAddedAt[key];
+      Utils.toast("アルバムをライブラリから削除しました");
+    } else {
+      this.state.myLibraryAlbumIds.unshift(key);
+      this.state.myLibraryAlbumAddedAt[key] = Date.now();
+      Utils.toast("アルバムをライブラリに登録しました");
+    }
+    this.saveLibrary();
+    App.renderAll();
   },
   toggleLibrary(trackId) {
     if (this.isInLibrary(trackId)) {
@@ -385,11 +427,11 @@ const Store = {
     return [...albums.values()].map(album => {
       const tracks = this.albumTrackList(album);
       return { ...album, track: tracks[0] || album.track || null, count: tracks.length };
-    }).filter(album => !this.isOffline() || album.count);
+    }).filter(album => !this.isOffline() || album.count || this.isAlbumInLibrary(album));
   },
   getAlbum(id, artistId = "", name = "") {
     const album = this.state.albums.find(album => album.id === id) || this.getAlbums(artistId).find(album => !album.id && album.name === name);
-    return this.isOffline() && album && !this.albumTrackList(album).length ? null : album;
+    return this.isOffline() && album && !this.albumTrackList(album).length && !this.isAlbumInLibrary(album) ? null : album;
   },
   albumTrackList(album) {
     if (!album) return [];

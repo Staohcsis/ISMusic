@@ -45,7 +45,7 @@ function setup() {
 test("track cards and album rows open their menu on long press, not on movement or a short tap", () => {
   const a = setup(), opened = [];
   a.app.openTrackMenu = (event, card) => opened.push(card.dataset.trackId);
-  const card = { dataset: { trackId: "track" }, closest: () => card };
+  const card = { dataset: { trackId: "track" }, closest: selector => selector === "[data-track-menu]" ? card : null };
   const event = { target: card, pointerId: 1, button: 0, clientX: 20, clientY: 30 };
   a.app.startTrackPress(event);
   a.app.endTrackPress(event);
@@ -53,6 +53,9 @@ test("track cards and album rows open their menu on long press, not on movement 
   assert.deepEqual(opened, []);
   a.app.startTrackPress(event);
   a.app.moveTrackPress({ ...event, clientX: 35 });
+  a.idle();
+  assert.deepEqual(opened, []);
+  a.app.startTrackPress({ ...event, target: { closest: selector => selector === "button, input, select, textarea, a" ? {} : null } });
   a.idle();
   assert.deepEqual(opened, []);
   a.app.startTrackPress(event);
