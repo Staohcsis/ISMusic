@@ -3,6 +3,7 @@ const App = {
   activeLyricIndex: -1,
   lyricScrollTimer: null,
   prevView: "home",
+  playerFocusReturn: null,
   activeLibCat: "recent",
   libraryGenre: null,
   libraryDetailOnly: false,
@@ -492,13 +493,23 @@ const App = {
   },
 
   closeNowPlaying(target) {
+    const sheet = document.getElementById("view-nowPlaying");
     document.body.classList.remove("player-expanded");
-    document.getElementById("view-nowPlaying")?.setAttribute("aria-hidden", "true");
-    document.getElementById("view-nowPlaying")?.style.removeProperty("--sheet-drag");
+    if (sheet?.contains?.(document.activeElement)) {
+      const returnTo = this.playerFocusReturn;
+      const fallback = document.getElementById("miniPlayer");
+      if (returnTo?.isConnected !== false && typeof returnTo?.focus === "function" && returnTo !== sheet) returnTo.focus({ preventScroll: true });
+      else fallback?.focus?.({ preventScroll: true });
+    }
+    if (sheet) {
+      sheet.inert = true;
+      sheet.setAttribute("aria-hidden", "true");
+      sheet.style.removeProperty("--sheet-drag");
+    }
     clearTimeout(this.sheetCloseTimer);
     this.sheetCloseTimer = setTimeout(() => {
       if (document.body.classList.contains("player-expanded")) return;
-      document.getElementById("view-nowPlaying")?.classList.add("hidden");
+      sheet?.classList.add("hidden");
       document.getElementById("nowPlayingBackdrop")?.classList.add("hidden");
       if (target) this.navigate(target);
     }, 320);
@@ -1010,7 +1021,9 @@ const App = {
       clearTimeout(this.sheetCloseTimer);
       const sheet = document.getElementById("view-nowPlaying");
       const backdrop = document.getElementById("nowPlayingBackdrop");
+      if (!document.body.classList.contains("player-expanded")) this.playerFocusReturn = document.activeElement;
       sheet.classList.remove("hidden");
+      sheet.inert = false;
       sheet.setAttribute("aria-hidden", "false");
       backdrop.classList.remove("hidden");
       void sheet.offsetHeight;

@@ -3,7 +3,7 @@ const DRIVE_FETCH_PROXY_URL = "";
 const DRIVE_API_KEY = "AIzaSyCVKSHZYNOdMU2fl79T-sIdxdgFFSFdzNQ";
 
 const ISMusicConfig = {
-  appVersion: "1.6.9",
+  appVersion: "1.6.10",
   publicAppUrl: "https://staohcsis.github.io/ISMusic/",
   mobileLayoutQuery: "(max-width: 1100px)",
   authRedirectEnabled: false,

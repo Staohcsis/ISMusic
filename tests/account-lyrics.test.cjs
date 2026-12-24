@@ -308,6 +308,25 @@ test("mobile lyrics retain explicit choices across sheet reopen, track changes a
   assertLyrics(a, true);
 });
 
+test("closing the player returns focus before hiding it and restores inert state", async () => {
+  const a = await setupPlayer(true);
+  const sheet = a.get("view-nowPlaying"), button = a.get("btnClosePlayer"), mini = a.get("miniPlayer");
+  const focus = [];
+  sheet.contains = element => element === button;
+  mini.focus = () => focus.push("mini");
+  a.context.document.activeElement = mini;
+  a.app.navigate("nowPlaying");
+  assert.equal(sheet.inert, false);
+  assert.equal(sheet.getAttribute("aria-hidden"), "false");
+  a.context.document.activeElement = button;
+  a.app.closeNowPlaying();
+  assert.deepEqual(focus, ["mini"]);
+  assert.equal(sheet.inert, true);
+  assert.equal(sheet.getAttribute("aria-hidden"), "true");
+  a.app.navigate("nowPlaying");
+  assert.equal(sheet.inert, false);
+});
+
 test("lyrics choices survive reloads and account changes while each layout keeps its own default", async () => {
   const localStorage = storage();
   let a = await setupPlayer(true, localStorage);
