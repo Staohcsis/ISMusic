@@ -341,7 +341,7 @@ test("service worker updates do not interrupt playback or editing", async () => 
 test("the displayed version and the config use the same release version", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const config = vm.runInNewContext(`${load("config.js")}; ISMusicConfig;`);
-  assert.equal(config.appVersion, "1.5.0");
+  assert.match(config.appVersion, /^\d+\.\d+\.\d+$/);
   assert.equal(html.match(/<span id="appVersion">([^<]+)<\/span>/)?.[1], config.appVersion);
 });
 

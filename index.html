@@ -25,6 +25,7 @@
     <symbol id="icon-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
     <symbol id="icon-lyrics" viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="icon-volume-low" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9ZM16 8a6 6 0 0 1 0 8"/></symbol>
     <symbol id="icon-volume" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9ZM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
     <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
@@ -212,11 +213,11 @@
               <div class="lyrics-scroll hidden" id="lyricsContainer"><div class="empty">楽曲を選択すると、ここに同期歌詞が表示されます。</div></div>
             </div>
           </div>
-          <div class="now-meta"><h2 id="nowTitle">再生中の曲はありません</h2><p id="nowArtist">—</p></div>
+          <div class="now-meta"><div class="title-marquee" id="nowTitleMarquee"><h2 id="nowTitle">再生中の曲はありません</h2></div><p id="nowArtist">—</p></div>
           <div class="now-controls">
             <div class="seek-row"><span id="nowTimeCur">0:00</span><input type="range" id="nowSeek" min="0" max="100" value="0" step="0.1" aria-label="再生位置"><span id="nowTimeDur">0:00</span></div>
             <div class="now-transport"><button type="button" class="icon-btn" id="nowPrev" aria-label="前の曲"><svg class="icon" aria-hidden="true"><use href="#icon-prev"></use></svg></button><button type="button" class="play-btn" id="nowPlay" aria-label="再生"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button><button type="button" class="icon-btn" id="nowNext" aria-label="次の曲"><svg class="icon" aria-hidden="true"><use href="#icon-next"></use></svg></button></div>
-            <div class="now-volume"><svg class="icon" aria-hidden="true"><use href="#icon-volume"></use></svg><input type="range" id="nowVol" min="0" max="1" step="0.01" value="0.8" aria-label="音量"></div>
+            <div class="now-volume"><svg class="icon" aria-hidden="true"><use href="#icon-volume-low"></use></svg><input type="range" id="nowVol" min="0" max="1" step="0.01" value="0.8" aria-label="音量"><svg class="icon" aria-hidden="true"><use href="#icon-volume"></use></svg></div>
             <div class="now-options"><button type="button" class="btn btn-ghost now-lyrics-btn" id="btnNowLyrics" aria-label="歌詞を表示"><svg class="icon" aria-hidden="true"><use href="#icon-lyrics"></use></svg><span class="sr-only">歌詞を表示</span></button><button type="button" class="btn btn-ghost repeat-btn" id="nowRepeat" aria-label="1回再生"><svg class="icon" aria-hidden="true"><use href="#icon-repeat"></use></svg><span class="sr-only">1回再生</span></button></div>
           </div>
         </div>
@@ -283,7 +284,7 @@
           <button type="button" class="btn btn-ghost" data-repeat-choice="off">1回再生</button><button type="button" class="btn btn-ghost" data-repeat-choice="all">全曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="one">1曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="single">1曲だけ</button>
         </div></div>
         <div class="form-card account-settings"><button type="button" class="btn btn-ghost" id="btnAccountLogout">ログアウト</button></div>
-        <div class="form-card account-settings"><h2>このアプリについて</h2><p>ISMusic — Music Library</p><p class="hint">お気に入りの音楽を見つけて、聴いて、持ち歩ける音楽ライブラリです。</p><p class="hint">バージョン: <span id="appVersion">1.5.0</span></p></div>
+        <div class="form-card account-settings"><h2>このアプリについて</h2><p>ISMusic — Music Library</p><p class="hint">お気に入りの音楽を見つけて、聴いて、持ち歩ける音楽ライブラリです。</p><p class="hint">バージョン: <span id="appVersion">1.5.3</span></p></div>
         <div class="form-card danger-zone" id="deleteAccountZone">
           <strong>アカウント削除（危険）</strong><p class="hint">アーティスト情報・投稿楽曲・サーバー上のデータが削除されます。この操作は取り消せません。</p>
           <div style="display:flex;justify-content:flex-end;"><button type="button" class="btn btn-danger" id="btnDeleteAccount">アカウントを削除する</button></div>
@@ -469,18 +470,20 @@
     </div>
   </footer>
 
-  <div class="mini-player hidden" id="miniPlayer" role="button" tabindex="0" aria-label="再生中の曲を展開">
-    <div class="mini-thumb" id="miniThumb">—</div><div class="mini-info"><strong id="miniTitle">未選択</strong><span id="miniArtist">—</span></div>
-    <button type="button" class="play-btn" id="miniPlay" aria-label="再生"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
-    <button type="button" class="icon-btn" id="miniNext" aria-label="次の曲"><svg class="icon" aria-hidden="true"><use href="#icon-next"></use></svg></button>
+  <div class="mini-player" id="miniPlayer" role="button" tabindex="0" aria-label="再生画面を開く（曲は未選択）">
+    <div class="mini-thumb" id="miniThumb">—</div><div class="mini-info"><div class="title-marquee" id="miniTitleMarquee"><strong id="miniTitle">未選択</strong></div><span id="miniArtist">—</span></div>
+    <button type="button" class="play-btn" id="miniPlay" aria-label="再生" disabled><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
+    <button type="button" class="icon-btn" id="miniNext" aria-label="次の曲" disabled><svg class="icon" aria-hidden="true"><use href="#icon-next"></use></svg></button>
   </div>
 
   <nav class="mobile-nav" id="mobileNav" aria-label="モバイルナビゲーション">
+    <button type="button" class="compact-nav-btn compact-current" id="mobileCurrentTab" aria-label="ホーム・ナビゲーションを展開" aria-expanded="false" aria-controls="mobileNav" inert><svg class="icon" aria-hidden="true"><use href="#icon-home"></use></svg></button>
     <button class="nav-btn active" data-view="home"><svg class="icon" aria-hidden="true"><use href="#icon-home"></use></svg><span>ホーム</span></button>
     <button class="nav-btn" data-view="newReleases"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg><span>新着</span></button>
     <button class="nav-btn" data-view="library"><svg class="icon" aria-hidden="true"><use href="#icon-library"></use></svg><span>ライブラリ</span></button>
     <button class="nav-btn" data-view="search"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg><span>検索</span></button>
     <button class="nav-btn hidden" id="mobileRoleTab" data-view="account"><svg class="icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>アカウント</span></button>
+    <button type="button" class="compact-nav-btn compact-search" id="mobileSearchTab" aria-label="検索・ナビゲーションを展開" aria-expanded="false" aria-controls="mobileNav" inert><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg></button>
   </nav>
 
   <audio id="audioEl"></audio>

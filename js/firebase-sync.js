@@ -88,6 +88,7 @@
         else roleTab.removeAttribute("aria-label");
       }
       App.renderArtistSelect();
+      App.syncMobileNav?.();
     }
   };
   window.AuthzPlugin = AuthzPlugin;

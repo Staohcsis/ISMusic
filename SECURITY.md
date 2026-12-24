@@ -10,6 +10,10 @@
 - 再生音量は同じブラウザーのローカルストレージに保存し、ログイン中のアカウントや端末間では同期しません。未保存時は 80% です。
 - Google 認証は Firebase のローカル永続化を使用します。認証・カタログ同期を待っている間やオフライン時は、端末にダウンロード済みの楽曲だけを表示・再生します。音源と曲情報は端末の IndexedDB / OPFS に保存され、クラウドへの投稿・編集・承認はオフライン時に実行できません。HTTPS で一度開くと Service Worker がアプリ本体を保存し、次回のオフライン起動にも対応します。
 
+## バージョン管理
+
+- UI に表示するバージョンは `x.y.z` 形式です。小改善は `z` を1増やし、中程度の改善は `y` を1増やして `z` を0に戻し、大改善は `x` を1増やして `y` と `z` を0に戻します。公開するたびに `index.html` と `js/config.js` の値を合わせ、Service Worker のシェルキャッシュ名も更新します。
+
 ## Firestore
 
 - `firestore.rules` を本番プロジェクトへデプロイしてください。`firebase.json` はそのルールを参照します。
@@ -54,6 +58,7 @@
 - アカウントのアーティスト申請と歌詞表示（初期表示・再生中タブの開閉と曲変更時の状態保持・間奏・通常テキスト）の回帰テスト: `node tests/account-lyrics.test.cjs`
 - 管理者専用の承認待ち通知（件数・権限・表示位置）の回帰テスト: `node tests/approval-notifications.test.cjs`
 - 音量の保存・復元の回帰テスト: `node tests/volume.test.cjs`
+- モバイルのスクロール連動ナビゲーション・簡略プレーヤーの回帰テスト: `node tests/mobile-navigation.test.cjs`
 - 音源ファイル選択の回帰テスト: `node tests/audio-picker.test.cjs`（iPhone 実機の選択画面は別途確認してください）
 - GAS 権限チェックの回帰テスト: `node tests/gas-permissions.test.cjs`（ネットワーク不要のモックテスト。実環境の認証・Drive操作は別途確認してください）
 - Firestore ルールの回帰テスト: Firestore エミュレーターを起動した状態で `node tests/firestore-rules.test.cjs`。別ポートの場合は `FIRESTORE_EMULATOR_HOST` に `127.0.0.1:8080` などを指定してください。

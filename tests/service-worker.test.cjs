@@ -5,6 +5,8 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
 const scope = "https://example.test/ISMusic/";
+const cacheName = source.match(/const CACHE = "([^"]+)"/)[1];
+const oldCache = "ismusic-shell-legacy";
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
@@ -43,7 +45,6 @@ function setup() {
 
 test("network wins for HTML and shell assets, and refreshed responses replace stale cache entries", async () => {
   const a = setup();
-  const cacheName = "ismusic-shell-v5";
   a.stores.set(cacheName, new Map([[`${scope}index.html`, a.response("old HTML")], [`${scope}js/config.js`, a.response("old config")]]));
   a.setNetwork(request => Promise.resolve(a.response(request.url.endsWith("index.html") ? "new HTML" : "new config")));
   assert.equal((await a.handle(a.request("index.html", "navigate"))).body, "new HTML");
@@ -56,7 +57,7 @@ test("network wins for HTML and shell assets, and refreshed responses replace st
 
 test("offline shell requests fall back to cached HTML and assets but do not intercept media or other origins", async () => {
   const a = setup();
-  a.stores.set("ismusic-shell-v5", new Map([[`${scope}index.html`, a.response("cached HTML")], [`${scope}css/app.css`, a.response("cached CSS")]]));
+  a.stores.set(cacheName, new Map([[`${scope}index.html`, a.response("cached HTML")], [`${scope}css/app.css`, a.response("cached CSS")]]));
   assert.equal((await a.handle(a.request("index.html", "navigate"))).body, "cached HTML");
   assert.equal((await a.handle(a.request("css/app.css?v=2"))).body, "cached CSS");
   assert.equal(a.handle(a.request("https://other.test/js/config.js")), undefined);
@@ -67,21 +68,21 @@ test("offline shell requests fall back to cached HTML and assets but do not inte
 
 test("an HTTP error falls back to the shell without replacing it", async () => {
   const a = setup();
-  a.stores.set("ismusic-shell-v5", new Map([[`${scope}js/app.js`, a.response("cached app")]]));
+  a.stores.set(cacheName, new Map([[`${scope}js/app.js`, a.response("cached app")]]));
   a.setNetwork(() => Promise.resolve(a.response("error", false)));
   assert.equal((await a.handle(a.request("js/app.js"))).body, "cached app");
-  assert.equal(a.cache("ismusic-shell-v5").get(`${scope}js/app.js`).body, "cached app");
+  assert.equal(a.cache(cacheName).get(`${scope}js/app.js`).body, "cached app");
   assert.equal((await a.handle(a.request("js/config.js"))).body, "error");
 });
 
 test("activation deletes only old app shell caches, not downloaded music or unrelated caches", async () => {
   const a = setup();
-  for (const key of ["ismusic-shell-v4", "ismusic-shell-v5", "ismusic_storage_v2", "other-app"]) a.stores.set(key, new Map());
+  for (const key of [oldCache, cacheName, "ismusic_storage_v2", "other-app"]) a.stores.set(key, new Map());
   let activation;
   a.handlers.activate({ waitUntil: promise => { activation = promise; } });
   await activation;
-  assert.deepEqual(a.deletes, ["ismusic-shell-v4"]);
-  assert.deepEqual([...a.stores.keys()], ["ismusic-shell-v5", "ismusic_storage_v2", "other-app"]);
+  assert.deepEqual(a.deletes, [oldCache]);
+  assert.deepEqual([...a.stores.keys()], [cacheName, "ismusic_storage_v2", "other-app"]);
 });
 
 test("installation explicitly revalidates every shell resource", async () => {
@@ -90,8 +91,8 @@ test("installation explicitly revalidates every shell resource", async () => {
   let installation;
   a.handlers.install({ waitUntil: promise => { installation = promise; } });
   await installation;
-  assert.ok(a.cache("ismusic-shell-v5").size >= 10);
-  assert.equal(a.cache("ismusic-shell-v5").get(`${scope}js/config.js`).body, `${scope}js/config.js`);
+  assert.ok(a.cache(cacheName).size >= 10);
+  assert.equal(a.cache(cacheName).get(`${scope}js/config.js`).body, `${scope}js/config.js`);
 });
 
 (async () => {

@@ -19,6 +19,14 @@ const App = {
   catalogReady: false,
   networkOnline: true,
   manualOffline: false,
+  mobileCompact: false,
+  mobileNavView: "home",
+  mobileNavPreviousView: "home",
+  mobileScrollTop: 0,
+  mobileScrollDirection: 0,
+  mobileScrollTravel: 0,
+  mobileNavLayout: null,
+  titleSyncFrame: null,
   detailTrackId: null,
   detailPrevView: "home",
   detailArtistId: null,
@@ -37,10 +45,12 @@ const App = {
     this.registerServiceWorker();
     window.Preferences?.init();
     const mobile = window.matchMedia(ISMusicConfig.mobileLayoutQuery);
-    const syncLyrics = () => this.syncLyricsVisibility(mobile.matches);
-    syncLyrics();
-    if (mobile.addEventListener) mobile.addEventListener("change", syncLyrics);
-    else mobile.addListener(syncLyrics);
+    this.mobileNavLayout = mobile;
+    const syncMobileLayout = () => { this.syncLyricsVisibility(mobile.matches); this.syncMobileNav(); };
+    syncMobileLayout();
+    if (mobile.addEventListener) mobile.addEventListener("change", syncMobileLayout);
+    else mobile.addListener(syncMobileLayout);
+    this.syncMiniPlayer();
     this.setVolume(window.Preferences?.volume ?? 0.8);
     const version = document.getElementById("appVersion");
     if (version) version.textContent = ISMusicConfig.appVersion;
@@ -56,6 +66,14 @@ const App = {
       Utils.toast("端末の保存機能を初期化できません。再読み込みしてください。");
     });
     this.bindEvents();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(() => this.syncPlaybackTitles());
+      ["miniTitleMarquee", "nowTitleMarquee"].forEach(id => {
+        const element = document.getElementById(id);
+        if (element) observer.observe(element);
+      });
+      this.titleResizeObserver = observer;
+    }
     this.renderAll();
     this.hooks.onInit.forEach(fn => fn(this));
     await storageReady;
@@ -87,6 +105,58 @@ const App = {
     const offline = document.getElementById("btnGateOffline");
     if (offline) offline.classList.toggle("hidden", !StorageEngine.savedIds?.size);
     if (this.offlineMode) StorageEngine.restoreCatalog?.();
+  },
+
+  syncMobileNav() {
+    const nav = document.getElementById("mobileNav");
+    if (!nav) return;
+    if (!this.mobileNavLayout?.matches && this.mobileCompact) this.mobileCompact = false;
+    const compact = Boolean(this.mobileCompact && this.mobileNavLayout?.matches);
+    document.body?.classList.toggle("mobile-compact", compact);
+    const current = document.getElementById("mobileCurrentTab");
+    const search = document.getElementById("mobileSearchTab");
+    const selected = [...(nav.querySelectorAll?.(".nav-btn") || [])].find(button => button.dataset.view === this.compactNavTarget() && !button.classList.contains("hidden"));
+    if (current) {
+      const icon = selected?.querySelector?.("use")?.getAttribute("href") || "#icon-home";
+      const label = selected?.querySelector?.("span")?.textContent || "ホーム";
+      current.querySelector?.("use")?.setAttribute("href", icon);
+      current.setAttribute("aria-label", `${label}・ナビゲーションを展開`);
+      current.setAttribute("aria-expanded", String(!compact));
+      current.inert = !compact;
+    }
+    if (search) {
+      search.setAttribute("aria-expanded", String(!compact));
+      search.inert = !compact;
+    }
+    (nav.querySelectorAll?.(".nav-btn") || []).forEach(button => { button.inert = compact; });
+    const next = document.getElementById("miniNext");
+    if (next) { next.inert = compact || !this.currentTrackId; next.tabIndex = compact || !this.currentTrackId ? -1 : 0; }
+  },
+
+  compactNavTarget() {
+    return this.mobileNavView === "search" ? this.mobileNavPreviousView : this.mobileNavView;
+  },
+
+  setMobileCompact(compact) {
+    if (!this.mobileNavLayout?.matches) return;
+    this.mobileCompact = compact;
+    this.mobileScrollDirection = 0;
+    this.mobileScrollTravel = 0;
+    this.syncMobileNav();
+  },
+
+  handleMobileScroll(top) {
+    if (!this.mobileNavLayout?.matches || document.body.classList.contains("player-expanded")) return;
+    const delta = top - this.mobileScrollTop;
+    this.mobileScrollTop = top;
+    if (top <= 16) { this.setMobileCompact(false); return; }
+    if (!delta) return;
+    const direction = delta > 0 ? 1 : -1;
+    if (direction !== this.mobileScrollDirection) { this.mobileScrollDirection = direction; this.mobileScrollTravel = 0; }
+    this.mobileScrollTravel += Math.abs(delta);
+    if (direction > 0 && top <= 72) this.mobileScrollTravel = 0;
+    if (direction > 0 && top > 72 && this.mobileScrollTravel >= 14 && !this.mobileCompact) this.setMobileCompact(true);
+    if (direction < 0 && this.mobileScrollTravel >= 14 && this.mobileCompact) this.setMobileCompact(false);
   },
 
   setCatalogReady(ready) {
@@ -530,6 +600,20 @@ const App = {
   },
 
   bindEvents() {
+    const main = document.getElementById("mainView");
+    window.addEventListener?.("resize", () => this.schedulePlaybackTitles());
+    main.addEventListener("scroll", () => this.handleMobileScroll(main.scrollTop), { passive: true });
+    document.getElementById("mobileCurrentTab")?.addEventListener("click", () => {
+      this.setMobileCompact(false);
+      const target = this.compactNavTarget();
+      if (target !== document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)")?.id.replace("view-", "")) this.navigate(target);
+      [...(document.getElementById("mobileNav")?.querySelectorAll(".nav-btn") || [])].find(button => button.dataset.view === target)?.focus();
+    });
+    document.getElementById("mobileSearchTab")?.addEventListener("click", () => {
+      this.setMobileCompact(false);
+      this.navigate("search");
+      [...(document.getElementById("mobileNav")?.querySelectorAll(".nav-btn") || [])].find(button => button.dataset.view === "search")?.focus();
+    });
     window.addEventListener?.("offline", () => {
       this.networkOnline = false;
       this.syncOfflineUI();
@@ -827,6 +911,7 @@ const App = {
       backdrop.classList.remove("hidden");
       void sheet.offsetHeight;
       document.body.classList.add("player-expanded");
+      this.schedulePlaybackTitles();
       return;
     }
     document.body.classList.toggle("player-expanded", view === "nowPlaying");
@@ -839,6 +924,12 @@ const App = {
       if (btn.dataset.view === view) btn.setAttribute("aria-current", "page");
       else btn.removeAttribute("aria-current");
     });
+    const mobileButton = [...(document.getElementById("mobileNav")?.querySelectorAll(".nav-btn") || [])].find(btn => btn.dataset.view === view && !btn.classList.contains("hidden"));
+    if (mobileButton) {
+      if (view !== "search") this.mobileNavPreviousView = view;
+      this.mobileNavView = view;
+      this.syncMobileNav();
+    }
     if (view === "home") this.renderHome();
     if (view === "newReleases") this.renderNewReleases();
     if (view === "homeMore") this.renderHomeMore();
@@ -849,7 +940,9 @@ const App = {
     if (view === "artistDetail") this.renderArtistDetail();
     if (view === "albumDetail") this.renderAlbumDetail();
     const main = document.getElementById("mainView");
-    if (main) main.scrollTop = 0;
+    if (main) { main.scrollTop = 0; this.mobileScrollTop = 0; }
+    this.setMobileCompact(false);
+    this.schedulePlaybackTitles();
     window.scrollTo(0, 0);
   },
 
@@ -1066,11 +1159,12 @@ const App = {
     this.setPlayButton(false);
     document.getElementById("pTitle").textContent = "未選択";
     document.getElementById("pArtist").textContent = "—";
-    document.getElementById("miniPlayer")?.classList.add("hidden");
     document.body.classList.remove("has-track");
     if (document.getElementById("miniTitle")) document.getElementById("miniTitle").textContent = "未選択";
     if (document.getElementById("miniArtist")) document.getElementById("miniArtist").textContent = "—";
+    this.syncMiniPlayer();
     document.getElementById("nowTitle").textContent = "再生中の曲はありません";
+    this.schedulePlaybackTitles();
     document.getElementById("nowArtist").textContent = "—";
     document.getElementById("timeCur").textContent = "0:00";
     document.getElementById("timeDur").textContent = "0:00";
@@ -1108,8 +1202,10 @@ const App = {
     document.getElementById("miniArtist").textContent = artist.name;
     document.getElementById("miniPlayer")?.classList.remove("hidden");
     document.body.classList.add("has-track");
+    this.syncMiniPlayer();
     this.syncPlayerCover(t);
     document.getElementById("nowTitle").textContent = t.title;
+    this.schedulePlaybackTitles();
     document.getElementById("nowArtist").textContent = artist.name;
     this.updateMediaSession(t);
 
@@ -1157,6 +1253,44 @@ const App = {
       this.coverObjectUrls[t.id] = URL.createObjectURL(coverBlob);
       this.syncPlayerCover(t);
     }
+  },
+
+  syncMiniPlayer() {
+    const mini = document.getElementById("miniPlayer");
+    if (!mini) return;
+    mini.setAttribute("aria-label", this.currentTrackId ? "再生中の曲を展開" : "再生画面を開く（曲は未選択）");
+    const play = document.getElementById("miniPlay"), next = document.getElementById("miniNext");
+    if (play) play.disabled = !this.currentTrackId;
+    if (next) { next.disabled = !this.currentTrackId; next.inert = this.mobileCompact || !this.currentTrackId; next.tabIndex = this.mobileCompact || !this.currentTrackId ? -1 : 0; }
+  },
+
+  syncPlaybackTitles() {
+    for (const id of ["miniTitle", "nowTitle"]) {
+      const title = document.getElementById(id), wrapper = document.getElementById(`${id}Marquee`);
+      if (!title || !wrapper || !Number.isFinite(wrapper.clientWidth) || !wrapper.clientWidth || !Number.isFinite(title.scrollWidth)) continue;
+      const text = title.textContent || "";
+      const overflow = ["未選択", "再生中の曲はありません"].includes(text) ? 0 : Math.max(0, title.scrollWidth - wrapper.clientWidth);
+      const previous = wrapper.dataset.marqueeText;
+      if (previous !== text) {
+        wrapper.classList.remove("is-marquee");
+        wrapper.dataset.marqueeText = text;
+        void title.offsetWidth;
+      }
+      if (overflow > 1) {
+        title.style?.setProperty?.("--marquee-distance", `${-overflow - 8}px`);
+        title.style?.setProperty?.("--marquee-duration", `${Math.max(6, Math.min(14, 5 + overflow / 35))}s`);
+        wrapper.classList.add("is-marquee");
+      } else wrapper.classList.remove("is-marquee");
+    }
+  },
+
+  schedulePlaybackTitles() {
+    if (typeof window.requestAnimationFrame !== "function") { this.syncPlaybackTitles(); return; }
+    if (this.titleSyncFrame !== null) return;
+    this.titleSyncFrame = window.requestAnimationFrame(() => {
+      this.titleSyncFrame = null;
+      this.syncPlaybackTitles();
+    });
   },
 
   async saveTrackOnly(trackId, { forceRefetch = false } = {}) {

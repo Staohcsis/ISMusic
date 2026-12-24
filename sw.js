@@ -1,4 +1,4 @@
-const CACHE = "ismusic-shell-v5";
+const CACHE = "ismusic-shell-v9";
 const SHELL = [
   "./", "./index.html", "./css/app.css",
   "./js/config.js", "./js/store.js", "./js/utils.js", "./js/storage.js", "./js/app.js",
