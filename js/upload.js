@@ -225,6 +225,7 @@ const EditAndStampPlugin = {
   },
 
   async openMyArtistOrRequest() {
+    if (App.offlineMode) return Utils.toast("オフライン中はアーティスト情報を開けません。");
     const myArtist = window.AuthzPlugin?.getMyPrimaryArtist();
     const pendingCard = document.getElementById("pendingRequestCard");
     const form = document.getElementById("artistForm");

@@ -15,6 +15,10 @@ const App = {
   preview: false,
   playCounted: false,
   lyricsOpen: false,
+  offlineMode: false,
+  catalogReady: false,
+  networkOnline: true,
+  manualOffline: false,
   detailTrackId: null,
   detailPrevView: "home",
   detailArtistId: null,
@@ -28,6 +32,11 @@ const App = {
 
   async init() {
     Store.load();
+    this.networkOnline = typeof navigator !== "undefined" && navigator.onLine !== false;
+    this.syncOfflineUI();
+    if (typeof navigator !== "undefined" && navigator.serviceWorker && window.location?.protocol && window.location.protocol !== "file:") {
+      navigator.serviceWorker.register("./sw.js").catch(err => console.warn("[ISMusic:offline] service worker failed", err));
+    }
     window.Preferences?.init();
     const mobile = window.matchMedia(ISMusicConfig.mobileLayoutQuery);
     const syncLyrics = () => this.syncLyricsVisibility(mobile.matches);
@@ -39,13 +48,52 @@ const App = {
     if (version) version.textContent = ISMusicConfig.appVersion;
     const audioHint = document.getElementById("audioUploadHint");
     if (audioHint) audioHint.textContent = `サーバーへ自動保管（${Utils.fmtBytes(ISMusicConfig.maxAudioUploadBytes).replace(".0 ", " ")}まで）`;
-    try { await StorageEngine.init(); } catch (err) {
+    const storageReady = StorageEngine.init().then(() => {
+      StorageEngine.restoreCatalog?.();
+      if (StorageEngine.savedIds?.size && this.offlineMode) document.getElementById("loginGate")?.classList.add("hidden");
+      this.syncOfflineUI();
+      this.renderAll();
+    }).catch(err => {
       console.error("[ISMusic:storage] init failed", err);
       Utils.toast("端末の保存機能を初期化できません。再読み込みしてください。");
-    }
+    });
     this.bindEvents();
     this.renderAll();
     this.hooks.onInit.forEach(fn => fn(this));
+    await storageReady;
+  },
+
+  syncOfflineUI() {
+    this.offlineMode = this.manualOffline || !this.networkOnline || !this.catalogReady;
+    document.body?.classList.toggle("offline-mode", this.offlineMode);
+    document.querySelectorAll("[data-offline-notice]").forEach(el => el.classList.toggle("hidden", !this.offlineMode));
+    const offline = document.getElementById("btnGateOffline");
+    if (offline) offline.classList.toggle("hidden", !StorageEngine.savedIds?.size);
+    if (this.offlineMode) StorageEngine.restoreCatalog?.();
+  },
+
+  setCatalogReady(ready) {
+    this.catalogReady = ready;
+    this.syncOfflineUI();
+    this.renderAll();
+  },
+
+  enterOfflineAccess() {
+    this.manualOffline = true;
+    this.syncOfflineUI();
+    document.getElementById("loginGate")?.classList.add("hidden");
+    this.renderAll();
+  },
+
+  retryConnection() {
+    if (!this.networkOnline) { Utils.toast("ネットワーク接続を確認してください。"); return; }
+    this.manualOffline = false;
+    const plugin = window.FirebaseSyncPlugin;
+    if (plugin?.auth?.currentUser) plugin.refreshCatalog();
+    else {
+      this.syncOfflineUI();
+      document.getElementById("loginGate")?.classList.remove("hidden");
+    }
   },
 
   setVolume(volume) {
@@ -66,10 +114,10 @@ const App = {
   getCoverSrc(track) {
     if (!track) return "";
     if (this.coverObjectUrls[track.id]) return this.coverObjectUrls[track.id];
-    if (track.coverUrl && (track.coverUrl.startsWith("data:") || track.coverUrl.startsWith("blob:") || (ISMusicConfig.driveAccess === "public" && /^https?:\/\//i.test(track.coverUrl)))) {
+    if (track.coverUrl && (track.coverUrl.startsWith("data:") || track.coverUrl.startsWith("blob:") || (!this.offlineMode && ISMusicConfig.driveAccess === "public" && /^https?:\/\//i.test(track.coverUrl)))) {
       return track.coverUrl;
     }
-    if (ISMusicConfig.driveAccess === "public" && typeof StorageEngine?.resolveCoverUrl === "function") {
+    if (!this.offlineMode && ISMusicConfig.driveAccess === "public" && typeof StorageEngine?.resolveCoverUrl === "function") {
       return StorageEngine.resolveCoverUrl(track);
     }
     return "";
@@ -122,7 +170,7 @@ const App = {
   },
 
   openTrackDetail(id) {
-    const track = Store.state.tracks.find(t => t.id === id);
+    const track = Store.availableTracks().find(t => t.id === id);
     if (!track) return;
     const current = document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)");
     this.libraryDetailOnly = this.isLibraryDetailContext(current);
@@ -133,7 +181,7 @@ const App = {
   },
 
   openArtist(id) {
-    if (!Store.state.artists.some(artist => artist.id === id)) return;
+    if (!Store.availableArtists().some(artist => artist.id === id)) return;
     const current = document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)");
     this.libraryDetailOnly = this.isLibraryDetailContext(current);
     if (current && current.id !== "view-artistDetail") {
@@ -188,7 +236,7 @@ const App = {
     document.getElementById("btnArtistEdit").classList.toggle("hidden", !editable);
     const albums = Store.getAlbums(artist.id).filter(album => !this.libraryDetailOnly || Store.albumTrackList(album).some(track => Store.isInLibrary(track.id)));
     document.getElementById("artistDetailAlbums").innerHTML = albums.length ? albums.map(album => this.albumCardHtml(album, this.libraryDetailOnly)).join("") : Utils.emptyState("アルバムはまだありません。", editable ? "アルバムを作成して楽曲をまとめられます。" : "公開されるとここに表示されます。");
-    const tracks = Store.state.tracks.filter(track => track.artistId === artist.id && (this.libraryDetailOnly ? Store.isInLibrary(track.id) : editable || Store.isSingle(track)));
+    const tracks = Store.availableTracks().filter(track => track.artistId === artist.id && (this.libraryDetailOnly ? Store.isInLibrary(track.id) : editable || Store.isSingle(track) || this.offlineMode));
     document.getElementById("artistDetailTracks").innerHTML = tracks.length ? tracks.map(track => this.trackCardHtml(track, Store.state.tracks.indexOf(track))).join("") : Utils.emptyState("楽曲はまだありません。");
   },
 
@@ -249,6 +297,10 @@ const App = {
   renderTrackDetail() {
     const track = Store.state.tracks.find(t => t.id === this.detailTrackId);
     if (!track) return;
+    if (this.offlineMode && !StorageEngine.savedIds?.has(track.id)) {
+      if (document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)")?.id === "view-trackDetail") this.navigate("home");
+      return;
+    }
     const artist = Store.getArtist(track.artistId);
     document.getElementById("detailCover").innerHTML = this.coverImgHtml(track);
     document.getElementById("detailTitle").textContent = track.title || "楽曲";
@@ -284,11 +336,11 @@ const App = {
       if ((Number.isFinite(item.duration) && item.duration > 0) || this.durationRequests.has(item.id)) continue;
       const source = StorageEngine.resolveSourceUrl(item);
       const publicSource = ISMusicConfig.driveAccess === "public" && typeof source === "string" && /^(https?:|blob:|data:)/i.test(source) ? source : "";
-      if (!StorageEngine.savedIds.has(item.id) && !publicSource) continue;
+      if (!StorageEngine.savedIds.has(item.id) && (this.offlineMode || !publicSource)) continue;
       const pending = (async () => {
         try {
           const cached = await StorageEngine.getAudioBlob(item.id);
-          const audio = cached || publicSource;
+          const audio = cached || (!this.offlineMode && publicSource);
           if (!audio) return;
           const duration = await Utils.audioDuration(audio);
           if (!Number.isFinite(duration) || duration <= 0) return;
@@ -417,11 +469,12 @@ const App = {
     let changed = false;
     for (const t of tracks) {
       if (!t?.id || this.coverObjectUrls[t.id]) continue;
+      if (this.offlineMode && !StorageEngine.savedIds?.has(t.id)) continue;
       const blob = await StorageEngine.getCoverBlob(t.id).catch(() => null);
       if (blob) {
         this.coverObjectUrls[t.id] = URL.createObjectURL(blob);
         changed = true;
-      } else if (ISMusicConfig.driveAccess === "authenticated" && t.coverFileId) {
+      } else if (!this.offlineMode && ISMusicConfig.driveAccess === "authenticated" && t.coverFileId) {
         StorageEngine.cacheCoverOptional(t);
       }
     }
@@ -447,6 +500,17 @@ const App = {
   },
 
   bindEvents() {
+    window.addEventListener?.("offline", () => {
+      this.networkOnline = false;
+      this.syncOfflineUI();
+      this.renderAll();
+    });
+    window.addEventListener?.("online", () => {
+      this.networkOnline = true;
+      if (window.FirebaseSyncPlugin?.auth?.currentUser) window.FirebaseSyncPlugin.refreshCatalog();
+      else this.syncOfflineUI();
+    });
+    document.getElementById("btnGateOffline")?.addEventListener("click", () => this.enterOfflineAccess());
     document.addEventListener("keydown", e => {
       const gate = document.getElementById("loginGate");
       if (e.key === "Tab" && gate && !gate.classList.contains("hidden")) {
@@ -478,6 +542,7 @@ const App = {
       if (action === "album") this.openAlbum(el.dataset.albumId, el.dataset.artistId, el.dataset.album);
       if (action === "library-genre") { this.libraryGenre = el.dataset.genre; this.renderLibraryContent(); }
       if (action === "library-genres") { this.libraryGenre = null; this.renderLibraryContent(); }
+      if (action === "offline-retry") this.retryConnection();
       if (action === "album-create") AlbumPlugin.openCreate(el.dataset.artistId);
       if (action === "home-more") this.openHomeMore(el.dataset.homeKind);
       if (action === "lyric") this.seekToLyric(Number(el.dataset.index));
@@ -703,6 +768,10 @@ const App = {
   },
 
   navigate(view) {
+    if (this.offlineMode && (view === "uploadTrack" || view === "editAlbum" || view === "registerArtist")) {
+      Utils.toast("オフライン中は投稿・編集できません。オンラインで再度お試しください。");
+      return;
+    }
     if (view === "uploadTrack" && window.AuthzPlugin && !AuthzPlugin.canPublish()) {
       alert("楽曲を投稿するには、管理者承認済みのアーティスト登録が必要です。");
       window.EditAndStampPlugin?.openMyArtistOrRequest().catch(err => alert(err.message));
@@ -755,6 +824,7 @@ const App = {
   },
 
   renderAll() {
+    if (this.offlineMode) StorageEngine.restoreCatalog?.();
     this.renderHome();
     if (this.homeMoreKind) this.renderHomeMore();
     this.renderNewReleases();
@@ -811,8 +881,8 @@ const App = {
     const tracks = Store.visibleTracks();
     if (!tracks.length) {
       if (recTitle) recTitle.textContent = "あなたへのおすすめ";
-      this.renderHomeCards("recommended", recGrid, [], track => this.trackCardHtml(track), "まだ楽曲がありません。", "新しい音楽が投稿されると、ここに表示されます。");
-      this.renderHomeCards("popular", popGrid, [], track => this.trackCardHtml(track), "人気の楽曲はこれから。", "再生された楽曲がここに集まります。");
+      this.renderHomeCards("recommended", recGrid, [], track => this.trackCardHtml(track), this.offlineMode ? "DL済みの楽曲はまだありません。" : "まだ楽曲がありません。", this.offlineMode ? "オンラインで楽曲をダウンロードすると、ここから再生できます。" : "新しい音楽が投稿されると、ここに表示されます。");
+      this.renderHomeCards("popular", popGrid, [], track => this.trackCardHtml(track), "人気の楽曲はこれから。", this.offlineMode ? "DL済みの楽曲がここに表示されます。" : "再生された楽曲がここに集まります。");
       return;
     }
 
@@ -871,15 +941,15 @@ const App = {
       btn.setAttribute("aria-pressed", String(active));
     });
     const items = Store.newReleases(this.activeNewReleases);
-    grid.innerHTML = items.length ? items.map(({ kind, item }) => kind === "album" ? this.albumCardHtml(item) : this.trackCardHtml(item)).join("") : Utils.emptyState("新着はまだありません。", "新しいシングルやアルバムがここに表示されます。", "spark");
+    grid.innerHTML = items.length ? items.map(({ kind, item }) => kind === "album" ? this.albumCardHtml(item) : this.trackCardHtml(item)).join("") : Utils.emptyState(this.offlineMode ? "DL済みの楽曲はまだありません。" : "新着はまだありません。", this.offlineMode ? "オンラインで楽曲をダウンロードすると、ここから再生できます。" : "新しいシングルやアルバムがここに表示されます。", "spark");
   },
 
   renderLibraryContent() {
     const box = document.getElementById("libContent");
     if (!box) return;
     const cat = this.activeLibCat;
-    const libTracks = Store.state.tracks
-      .map((t, idx) => ({ t, idx, addedAt: Store.state.myLibraryAddedAt[t.id] || 0 }))
+    const libTracks = Store.availableTracks()
+      .map(t => ({ t, idx: Store.state.tracks.indexOf(t), addedAt: Store.state.myLibraryAddedAt[t.id] || 0 }))
       .filter(({ t }) => Store.isInLibrary(t.id));
 
     if (cat === "recent") {
@@ -896,7 +966,7 @@ const App = {
       return;
     }
     if (cat === "downloaded") {
-      const dl = libTracks.filter(({ t }) => StorageEngine.savedIds.has(t.id));
+      const dl = this.offlineMode ? Store.availableTracks().map(t => ({ t, idx: Store.state.tracks.indexOf(t) })) : libTracks.filter(({ t }) => StorageEngine.savedIds.has(t.id));
       box.innerHTML = dl.length ? `<div class="grid-cards">${dl.map(({ t, idx }) => this.trackCardHtml(t, idx)).join("")}</div>` : `<div class="empty">ライブラリに登録したダウンロード済みの楽曲はまだありません。</div>`;
       return;
     }
@@ -986,6 +1056,10 @@ const App = {
   async playTrack(index, { keepQueue = false } = {}) {
     const t = Store.state.tracks[index];
     if (!t) return;
+    if (this.offlineMode && !StorageEngine.savedIds?.has(t.id)) {
+      Utils.toast("オフライン中はDL済み楽曲のみ再生できます。");
+      return;
+    }
     const request = ++this.playRequest;
     if (!keepQueue) this.queue = null;
     this.currentTrackId = t.id;
@@ -1014,8 +1088,8 @@ const App = {
     let blob;
     try {
       blob = await StorageEngine.getAudioBlob(t.id);
-      if (!blob && StorageEngine.resolveSourceUrl(t)) blob = await StorageEngine.fetchAndCacheTrack(t);
-      if (!blob) blob = await StorageEngine.getAudioBlob(t.id);
+      if (!blob && !this.offlineMode && StorageEngine.resolveSourceUrl(t)) blob = await StorageEngine.fetchAndCacheTrack(t);
+      if (!blob && !this.offlineMode) blob = await StorageEngine.getAudioBlob(t.id);
     } catch (err) {
       if (request !== this.playRequest) return;
       console.warn("[ISMusic:play] audio fetch failed", err);
@@ -1023,13 +1097,8 @@ const App = {
       if (!blob) Utils.toast(`音源を取得できません: ${err.message}`);
     }
     if (request !== this.playRequest) return;
-    const coverBlob = await StorageEngine.getCoverBlob(t.id).catch(err => { console.warn("[ISMusic:play] cover cache failed", err); return null; });
-    if (request !== this.playRequest) return;
-    if (coverBlob) {
-      if (this.coverObjectUrls[t.id]) URL.revokeObjectURL(this.coverObjectUrls[t.id]);
-      this.coverObjectUrls[t.id] = URL.createObjectURL(coverBlob);
-      this.syncPlayerCover(t);
-    }
+    if (!blob && this.offlineMode) { Utils.toast("DL済みの音源が見つかりません。オンラインで再ダウンロードしてください。"); return; }
+    const cover = StorageEngine.getCoverBlob(t.id).catch(err => { console.warn("[ISMusic:play] cover cache failed", err); return null; });
     if (blob) {
       if (Store.state.objectUrls[t.id]) URL.revokeObjectURL(Store.state.objectUrls[t.id]);
       const url = URL.createObjectURL(blob);
@@ -1044,12 +1113,23 @@ const App = {
       if (StorageEngine.resolveSourceUrl(t)) return;
       Utils.toast("音源が未設定です。");
     }
+    const coverBlob = await cover;
+    if (request !== this.playRequest) return;
+    if (coverBlob) {
+      if (this.coverObjectUrls[t.id]) URL.revokeObjectURL(this.coverObjectUrls[t.id]);
+      this.coverObjectUrls[t.id] = URL.createObjectURL(coverBlob);
+      this.syncPlayerCover(t);
+    }
   },
 
   async saveTrackOnly(trackId, { forceRefetch = false } = {}) {
     const track = Store.state.tracks.find(t => t.id === trackId);
     if (!track) return;
     if (StorageEngine.syncingIds.has(trackId)) return;
+    if (this.offlineMode && !StorageEngine.savedIds.has(trackId)) {
+      Utils.toast("オフライン中は新しい楽曲をダウンロードできません。");
+      return;
+    }
     try {
       if (forceRefetch) {
         if (this.coverObjectUrls[trackId]) {
@@ -1128,8 +1208,9 @@ const App = {
     this.stepTrack(1, { automatic: true });
   },
   stepTrack(delta, { automatic = false } = {}) {
-    const queue = this.queue?.filter(id => Store.state.tracks.some(t => t.id === id));
-    const ids = queue?.length ? queue : Store.state.tracks.map(t => t.id);
+    const tracks = Store.availableTracks();
+    const queue = this.queue?.filter(id => tracks.some(t => t.id === id));
+    const ids = queue?.length ? queue : tracks.map(t => t.id);
     if (!ids.length) return;
     if (this.queue && !queue?.length) this.queue = null;
     const current = ids.indexOf(this.currentTrackId);

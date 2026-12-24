@@ -18,6 +18,28 @@ const Store = {
     parsedLyrics: [],
     objectUrls: {}
   },
+  isOffline() { return typeof App !== "undefined" && Boolean(App.offlineMode); },
+  isDownloaded(id) { return typeof StorageEngine !== "undefined" && Boolean(StorageEngine.savedIds?.has(id)); },
+  availableTracks() { return this.isOffline() ? this.state.tracks.filter(track => this.isDownloaded(track.id)) : this.state.tracks; },
+  availableArtists() {
+    if (!this.isOffline()) return this.state.artists;
+    const ids = new Set(this.availableTracks().map(track => track.artistId));
+    return this.state.artists.filter(artist => ids.has(artist.id));
+  },
+  mergeDownloadedCatalog(records) {
+    const tracks = new Map(this.state.tracks.map(track => [track.id, track]));
+    const artists = new Map(this.state.artists.map(artist => [artist.id, artist]));
+    const albums = new Map(this.state.albums.map(album => [album.id, album]));
+    for (const record of records) {
+      if (!record?.trackId) continue;
+      if (!tracks.has(record.trackId)) tracks.set(record.trackId, record.track?.id === record.trackId ? record.track : { id: record.trackId, title: "ダウンロード済みの曲", artistId: "" });
+      if (record.artist?.id && !artists.has(record.artist.id)) artists.set(record.artist.id, record.artist);
+      for (const album of record.albums || []) if (album?.id && !albums.has(album.id)) albums.set(album.id, album);
+    }
+    this.state.tracks = [...tracks.values()];
+    this.state.artists = [...artists.values()];
+    this.state.albums = [...albums.values()];
+  },
   load() {
     try {
       const saved = localStorage.getItem(this.STORAGE_KEY) || localStorage.getItem("ismusic_v2_data");
@@ -231,7 +253,7 @@ const Store = {
     if (track?.album && track.album !== "Single" && !track.albumId) return track.album;
     return "アルバム収録";
   },
-  visibleTracks() { return this.state.tracks.filter(track => this.isSingle(track)); },
+  visibleTracks() { return this.availableTracks().filter(track => this.isOffline() || this.isSingle(track)); },
   trackAlbums(track) {
     if (!track) return [];
     return this.getAlbums(track.artistId).filter(album => album.id && this.trackInAlbum(track, album));
@@ -277,8 +299,8 @@ const Store = {
     }), limit);
   },
   recommendedArtists(limit = 6) {
-    return this.rankedRecommendations(this.state.artists.map(artist => {
-      const tracks = this.state.tracks.filter(track => track.artistId === artist.id);
+    return this.rankedRecommendations(this.availableArtists().map(artist => {
+      const tracks = this.availableTracks().filter(track => track.artistId === artist.id);
       const scores = tracks.map(track => this.recommendationScore(track));
       return { value: artist, name: artist.name, score: (tracks.length ? 1 : 0) + Math.max(0, ...scores) + scores.reduce((total, score) => total + score, 0) * 0.15,
         date: Math.max(artist.createdAt || 0, ...tracks.map(track => track.createdAt || 0)) };
@@ -289,7 +311,7 @@ const Store = {
     this.state.albums.filter(album => !artistId || album.artistId === artistId).forEach(album => {
       albums.set(`${album.artistId}:${album.id}`, { ...album, track: null });
     });
-    this.state.tracks.filter(track => !artistId || track.artistId === artistId).forEach(track => {
+    this.availableTracks().filter(track => !artistId || track.artistId === artistId).forEach(track => {
       const name = track.album || "Single";
       if (name === "Single" && !this.isSingle(track)) return;
       if (name !== "Single" && track.singleRelease === true) {
@@ -303,15 +325,16 @@ const Store = {
     return [...albums.values()].map(album => {
       const tracks = this.albumTrackList(album);
       return { ...album, track: tracks[0] || album.track || null, count: tracks.length };
-    });
+    }).filter(album => !this.isOffline() || album.count);
   },
   getAlbum(id, artistId = "", name = "") {
-    return this.state.albums.find(album => album.id === id) || this.getAlbums(artistId).find(album => !album.id && album.name === name);
+    const album = this.state.albums.find(album => album.id === id) || this.getAlbums(artistId).find(album => !album.id && album.name === name);
+    return this.isOffline() && album && !this.albumTrackList(album).length ? null : album;
   },
   albumTrackList(album) {
     if (!album) return [];
     const order = Array.isArray(album.trackIds) ? album.trackIds : [];
-    const tracks = this.state.tracks.filter(track => this.trackInAlbum(track, album));
+    const tracks = this.availableTracks().filter(track => this.trackInAlbum(track, album));
     return tracks
       .sort((a, b) => {
         const an = Number(album.trackNumbers?.[a.id] ?? (Array.isArray(album.trackIds) ? null : a.trackNumber)) || null;
@@ -337,8 +360,8 @@ const Store = {
       return [track];
     }
     const album = track.album;
-    const tracks = this.state.tracks.filter(t => !t.albumId && t.artistId === track.artistId && t.album === album);
-    if (!tracks.some(t => t.id === track.id)) tracks.push(track);
+    const tracks = this.availableTracks().filter(t => !t.albumId && t.artistId === track.artistId && t.album === album);
+    if (!tracks.some(t => t.id === track.id) && (!this.isOffline() || this.isDownloaded(track.id))) tracks.push(track);
     return tracks
       .sort((a, b) => {
         const an = Number(a.trackNumber) || null, bn = Number(b.trackNumber) || null;

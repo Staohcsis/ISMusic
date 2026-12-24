@@ -112,7 +112,7 @@ const SearchPlugin = {
     const genreSel = document.getElementById("fGenre");
     if (genreSel) {
       const cur = this.filters.genre;
-      const genres = [...new Set(Store.state.tracks.map(t => t.genre).filter(Boolean))];
+      const genres = [...new Set(Store.availableTracks().map(t => t.genre).filter(Boolean))];
       genreSel.innerHTML = `<option value="">全ジャンル</option>` + genres.map(g => `<option value="${Utils.esc(g)}">${Utils.esc(g)}</option>`).join("");
       genreSel.value = genres.includes(cur) ? cur : "";
     }
@@ -127,7 +127,7 @@ const SearchPlugin = {
       const control = document.getElementById(id);
       if (control) control.disabled = type === "artists" || type === "albums";
     });
-    const artistItems = showArtists ? Store.state.artists.filter(artist => this.matchesQuery(query, artist.name, artist.bio)).sort((a, b) => this.searchNameOrder(a, b, query)) : [];
+    const artistItems = showArtists ? Store.availableArtists().filter(artist => this.matchesQuery(query, artist.name, artist.bio)).sort((a, b) => this.searchNameOrder(a, b, query)) : [];
     const albumItems = showAlbums ? Store.getAlbums().filter(album => this.matchesQuery(query, album.name, album.description, Store.getArtist(album.artistId).name)).sort((a, b) => this.searchNameOrder(a, b, query)) : [];
     const setGroup = (groupId, gridId, items, render) => {
       const group = document.getElementById(groupId);
@@ -137,7 +137,7 @@ const SearchPlugin = {
     };
     setGroup("searchArtistGroup", "searchArtistsGrid", artistItems, artist => App.artistCardHtml(artist));
     setGroup("searchAlbumGroup", "searchAlbumsGrid", albumItems, album => App.albumCardHtml(album));
-    const items = Store.state.tracks.map((track, origIndex) => ({ track, origIndex })).filter(({ track }) => {
+    const items = Store.availableTracks().map(track => ({ track, origIndex: Store.state.tracks.indexOf(track) })).filter(({ track }) => {
       if (!showTracks) return false;
       if (this.filters.artistId && track.artistId !== this.filters.artistId) return false;
       if (this.filters.genre && track.genre !== this.filters.genre) return false;
@@ -146,7 +146,7 @@ const SearchPlugin = {
           const album = Store.getAlbum(this.filters.albumId || "", this.filters.artistId, this.filters.album);
           if (album ? !Store.trackInAlbum(track, album) : this.filters.albumId || (track.album || "Single") !== this.filters.album) return false;
         } else if (!Store.getAlbums(track.artistId).some(album => album.name === this.filters.album && Store.trackInAlbum(track, album))) return false;
-      } else if (!Store.isSingle(track)) return false;
+      } else if (!Store.isOffline() && !Store.isSingle(track)) return false;
       const bpm = Number(track.bpm);
       if (minB > -Infinity && (!bpm || bpm < minB)) return false;
       if (maxB < Infinity && (!bpm || bpm > maxB)) return false;
@@ -203,7 +203,7 @@ const PlaylistPlugin = {
   },
   reset() { this.playlists = [{ id: "pl_default", name: "お気に入り", trackIds: [] }]; },
   libraryTrackIds(pl) {
-    const tracks = new Set(Store.state.tracks.filter(track => Store.isInLibrary(track.id)).map(track => track.id));
+    const tracks = new Set(Store.availableTracks().filter(track => Store.isInLibrary(track.id)).map(track => track.id));
     return pl.trackIds.filter(id => tracks.has(id));
   },
   save(sync = true) {

@@ -25,7 +25,7 @@ window.runISMusicTests = async () => {
     idToken: EditAndStampPlugin.getFirebaseIdToken,
     preferenceUid: Preferences.uid, theme: Preferences.theme, repeat: Preferences.repeat, profile: Preferences.profileName, coverColor: Preferences.coverColor, preferenceWrite: Preferences.write,
     profilePhoto: Preferences.profilePhoto, profilePhotoName: Preferences.profilePhotoName, avatarPreview: Preferences.avatarPreviewUrl, removeAvatar: Preferences.removeAvatar,
-    lyricsOpen: App.lyricsOpen, detailTrackId: App.detailTrackId, detailPrevView: App.detailPrevView, roleHidden: document.getElementById("mobileRoleTab")?.classList.contains("hidden"),
+    lyricsOpen: App.lyricsOpen, offlineMode: App.offlineMode, catalogReady: App.catalogReady, manualOffline: App.manualOffline, detailTrackId: App.detailTrackId, detailPrevView: App.detailPrevView, roleHidden: document.getElementById("mobileRoleTab")?.classList.contains("hidden"),
     view: document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)")?.id.replace("view-", "") || "home"
   };
   const lyricsKeys = [Preferences.lyricsKey(true), Preferences.lyricsKey(false)];
@@ -42,6 +42,7 @@ window.runISMusicTests = async () => {
   const a = { id: "audit-a", title: "First", artistId: "audit-artist", genre: "Rock", album: "A" };
   const b = { id: "audit-b", title: "Second", artistId: "audit-artist", genre: "Jazz", album: "B" };
   try {
+    App.offlineMode = false; App.catalogReady = true; App.manualOffline = false;
     state.tracks = [a, b];
     state.artists = [{ id: "audit-artist", name: "Artist" }];
     state.currentTrackIndex = -1;
@@ -1313,6 +1314,7 @@ window.runISMusicTests = async () => {
     App.queue = original.queue; App.currentTrackId = original.current; App.playRequest = original.request;
     App.preview = original.preview; App.playCounted = original.counted; App.activeLibCat = original.category;
     App.setLyricsVisible(original.lyricsOpen, { persist: false });
+    App.offlineMode = original.offlineMode; App.catalogReady = original.catalogReady; App.manualOffline = original.manualOffline; App.syncOfflineUI();
     App.detailTrackId = original.detailTrackId; App.detailPrevView = original.detailPrevView;
     Preferences.uid = original.preferenceUid; Preferences.theme = original.theme; Preferences.repeat = original.repeat; Preferences.profileName = original.profile; Preferences.coverColor = original.coverColor; Preferences.write = original.preferenceWrite; Preferences.applyTheme();
     Preferences.profilePhoto = original.profilePhoto; Preferences.profilePhotoName = original.profilePhotoName; Preferences.avatarPreviewUrl = original.avatarPreview; Preferences.removeAvatar = original.removeAvatar; Preferences.syncHeader(state.currentUser); Preferences.syncAvatarPreview();

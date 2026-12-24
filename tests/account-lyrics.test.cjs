@@ -25,7 +25,7 @@ function setup({ mobile = false, localStorage = { getItem: () => null, setItem()
   };
   get("view-nowPlaying").classList.add("hidden");
   const bodyClasses = new Set();
-  const Store = { state: { currentUser: null, artists: [], tracks: [], parsedLyrics: [], objectUrls: {} }, load() {}, getArtist: () => ({ name: "Artist" }) };
+  const Store = { state: { currentUser: null, artists: [], tracks: [], parsedLyrics: [], objectUrls: {} }, load() {}, getArtist: () => ({ name: "Artist" }), availableTracks() { return this.state.tracks; } };
   const Utils = vm.runInNewContext(`${load("utils.js")}; Utils;`, {});
   Utils.toast = message => calls.push(message);
   const App = { hooks: { onInit: [] }, init() {}, renderArtistSelect() {} };
@@ -38,7 +38,7 @@ function setup({ mobile = false, localStorage = { getItem: () => null, setItem()
     },
     Store, Utils, App, console: { warn: (...args) => warnings.push(args) }, localStorage, navigator: {}, matchMedia: () => media, scrollTo() {},
     ISMusicConfig: { mobileLayoutQuery: "(max-width: 1100px)", appVersion: "1" },
-    StorageEngine: { init: async () => {}, getAudioBlob: async () => null, resolveSourceUrl: () => "", getCoverBlob: async () => null },
+    StorageEngine: { init: async () => {}, savedIds: new Set(), getAudioBlob: async () => null, resolveSourceUrl: () => "", getCoverBlob: async () => null },
     setTimeout: fn => { const id = timers.size + 1; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id)
   });
   context.window = context;
@@ -75,6 +75,7 @@ async function setupPlayer(mobile, localStorage = storage()) {
     { id: "second", title: "Second", lyrics: "02.0|Second lyric" },
     { id: "third", title: "Third", lyrics: "" }
   ];
+  a.Store.state.tracks.forEach(track => a.context.StorageEngine.savedIds.add(track.id));
   await app.init();
   return { ...a, app };
 }

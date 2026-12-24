@@ -49,6 +49,7 @@
         <p class="hint" id="loginAuthHint" aria-live="polite">Googleでログインして、楽曲の検索・再生・ダウンロードを楽しめます。投稿には管理者承認済みのアーティスト登録が必要です。</p>
         <button type="button" class="btn login-btn" id="btnGateGoogleLogin"><span class="google-mark" aria-hidden="true">G</span>Googleでログイン<svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></button>
         <button type="button" class="btn btn-sm btn-ghost login-redirect" id="btnGateRedirectLogin">ログイン画面が開かない場合はこちら</button>
+        <button type="button" class="btn btn-sm btn-ghost login-redirect hidden" id="btnGateOffline">DL済み楽曲を再生する</button>
         <div class="login-note"><span></span>ログイン後、すぐに音楽を楽しめます。</div>
       </div>
     </div>
@@ -77,6 +78,7 @@
     <main class="main-view" id="mainView">
       <!-- 1. ホーム -->
       <section id="view-home">
+        <div class="offline-notice hidden" data-offline-notice role="status"><span>現在オフラインモードで動作中です。機能が制限されます。DL済み楽曲のみ再生できます。</span><button type="button" class="btn btn-sm btn-ghost" data-action="offline-retry">再接続</button></div>
         <div class="home-hero">
           <div class="hero-copy">
             <span class="eyebrow">ISMusic / DISCOVER</span>
@@ -120,6 +122,7 @@
 
       <!-- 2. 新着 -->
       <section id="view-newReleases" class="hidden">
+        <div class="offline-notice hidden" data-offline-notice role="status"><span>現在オフラインモードで動作中です。機能が制限されます。DL済み楽曲のみ再生できます。</span><button type="button" class="btn btn-sm btn-ghost" data-action="offline-retry">再接続</button></div>
         <div class="page-header">
           <div>
             <h1 class="page-title">新着</h1>
@@ -276,7 +279,7 @@
           <button type="button" class="btn btn-ghost" data-repeat-choice="off">1回再生</button><button type="button" class="btn btn-ghost" data-repeat-choice="all">全曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="one">1曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="single">1曲だけ</button>
         </div></div>
         <div class="form-card account-settings"><button type="button" class="btn btn-ghost" id="btnAccountLogout">ログアウト</button></div>
-        <div class="form-card account-settings"><h2>このアプリについて</h2><p>ISMusic — Music Library</p><p class="hint">お気に入りの音楽を見つけて、聴いて、持ち歩ける音楽ライブラリです。</p><p class="hint">バージョン: <span id="appVersion">1.2.0</span></p></div>
+        <div class="form-card account-settings"><h2>このアプリについて</h2><p>ISMusic — Music Library</p><p class="hint">お気に入りの音楽を見つけて、聴いて、持ち歩ける音楽ライブラリです。</p><p class="hint">バージョン: <span id="appVersion">1.5.0</span></p></div>
         <div class="form-card danger-zone" id="deleteAccountZone">
           <strong>アカウント削除（危険）</strong><p class="hint">アーティスト情報・投稿楽曲・サーバー上のデータが削除されます。この操作は取り消せません。</p>
           <div style="display:flex;justify-content:flex-end;"><button type="button" class="btn btn-danger" id="btnDeleteAccount">アカウントを削除する</button></div>
@@ -487,9 +490,9 @@
   <script src="./js/plugins.js"></script>
   <script src="./js/upload.js"></script>
 
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script defer id="firebaseFirestoreSdk" src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="./js/firebase-sync.js"></script>
 </body>
 </html>

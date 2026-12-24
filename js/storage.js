@@ -5,6 +5,7 @@ const StorageEngine = {
   opfsAvailable: false,
   savedIds: new Set(),
   syncingIds: new Set(),
+  catalog: new Map(),
 
   async init() {
     this.opfsAvailable = Boolean(navigator.storage && typeof navigator.storage.getDirectory === "function");
@@ -128,9 +129,20 @@ const StorageEngine = {
     const backend = wroteOpfs ? "opfs" : "indexeddb";
     if (wroteOpfs) await this.idbDelete("audioBlobs", track.id);
     else await this.idbPut("audioBlobs", { trackId: track.id, blob, mime: blob.type || "audio/mpeg", savedAt: Date.now() });
-    await this.idbPut("meta", { trackId: track.id, backend, size: blob.size || 0, mime: blob.type || "audio/mpeg", savedAt: Date.now() });
+    const pick = (item, keys) => item ? Object.fromEntries(keys.filter(key => item[key] !== undefined).map(key => [key, item[key]])) : null;
+    const artist = Store.getArtist(track.artistId);
+    const record = {
+      trackId: track.id, backend, size: blob.size || 0, mime: blob.type || "audio/mpeg", savedAt: Date.now(),
+      track: pick(track, ["id", "title", "artistId", "ownerId", "album", "albumId", "genre", "bpm", "lyrics", "description", "coverUrl", "coverFileId", "driveFileId", "audioUrl", "duration", "createdAt", "updatedAt", "trackNumber", "singleRelease", "playCount"]),
+      artist: pick(artist, ["id", "name", "bio", "photoUrl", "ownerId"]),
+      albums: (Store.state.albums || []).filter(album => Store.trackInAlbum(track, album)).map(album => pick(album, ["id", "artistId", "ownerId", "name", "description", "coverUrl", "trackIds", "trackNumbers", "createdAt", "updatedAt"]))
+    };
+    await this.idbPut("meta", record);
     await this.refreshSavedIds();
     await this.updateStatsUI();
+  },
+  restoreCatalog() {
+    if (typeof Store !== "undefined" && typeof Store.mergeDownloadedCatalog === "function") Store.mergeDownloadedCatalog([...this.catalog.values()]);
   },
   async getAudioBlob(trackId) {
     const meta = await this.idbGet("meta", trackId);
@@ -202,6 +214,7 @@ const StorageEngine = {
     await this.idbDelete("audioBlobs", trackId);
     await this.idbDelete("coverBlobs", trackId);
     await this.idbDelete("meta", trackId);
+    this.catalog.delete(trackId);
     if (Store.state.objectUrls[trackId]) {
       URL.revokeObjectURL(Store.state.objectUrls[trackId]);
       delete Store.state.objectUrls[trackId];
@@ -229,6 +242,7 @@ const StorageEngine = {
   async refreshSavedIds() {
     const metas = await this.idbAll("meta");
     this.savedIds = new Set(metas.map(m => m.trackId));
+    this.catalog = new Map(metas.map(m => [m.trackId, m]));
   },
   async updateStatsUI() {
     const el = document.getElementById("storageStats");

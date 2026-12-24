@@ -31,9 +31,10 @@ function setup({ mobile = true, protocol = "https:", popup, redirectResult } = {
     }
     return elements.get(id);
   };
-  const calls = [];
+  const calls = [], persistence = [];
   const auth = {
     currentUser: null,
+    setPersistence: async value => { persistence.push(value); },
     signInWithPopup: async () => {
       calls.push("popup");
       return popup ? popup() : { user };
@@ -43,7 +44,7 @@ function setup({ mobile = true, protocol = "https:", popup, redirectResult } = {
     onAuthStateChanged: callback => { auth.observer = callback; }
   };
   const Store = { state: { currentUser: null, artists: [], tracks: [] }, setUser: value => { Store.state.currentUser = value; } };
-  const App = { hooks: { onInit: [] }, init() {}, renderAll() {}, renderArtistSelect() {}, navigate: view => calls.push(view) };
+  const App = { hooks: { onInit: [] }, init() {}, renderAll() {}, renderArtistSelect() {}, navigate: view => calls.push(view), setCatalogReady: ready => calls.push(["catalog-ready", ready]) };
   const Utils = { toast: message => calls.push(message), startTask() {}, finishTask() {}, withButtonLock: (btn, text, fn) => fn() };
   const window = { location: { protocol }, matchMedia: () => ({ matches: mobile }) };
   const firebase = {
@@ -51,8 +52,9 @@ function setup({ mobile = true, protocol = "https:", popup, redirectResult } = {
     firestore: () => ({ collection: () => ({ doc: () => ({ get: async () => ({ exists: false }) }) }) })
   };
   firebase.auth.GoogleAuthProvider = class {};
+  firebase.auth.Auth = { Persistence: { LOCAL: "local" } };
   window.firebase = firebase;
-  const context = vm.createContext({ window, document: { getElementById: get }, Store, App, Utils, firebase, setTimeout, clearTimeout, console });
+  const context = vm.createContext({ window, document: { getElementById: get }, Store, App, Utils, firebase, setTimeout, clearTimeout, console: { error() {}, warn() {} } });
   vm.runInContext(config, context);
   vm.runInContext(source, context);
   const plugin = window.FirebaseSyncPlugin;
@@ -64,16 +66,33 @@ function setup({ mobile = true, protocol = "https:", popup, redirectResult } = {
   plugin.subscribePersonalPlays = () => {};
   plugin.subscribePersonalLibrary = () => {};
   plugin.init();
-  return { plugin, auth, Store, calls, get, config: vm.runInContext("ISMusicConfig", context) };
+  return { plugin, auth, Store, calls, persistence, get, config: vm.runInContext("ISMusicConfig", context) };
 }
 
 test("Google login uses popup by default on mobile and desktop without redirecting", async () => {
   for (const mobile of [true, false]) {
-    const { plugin, calls, config } = setup({ mobile });
+    const { plugin, calls, persistence, config } = setup({ mobile });
     assert.equal(config.authRedirectEnabled, false);
+    assert.deepEqual(persistence, ["local"]);
     assert.equal((await plugin.signIn()).user, user);
     assert.deepEqual(calls, ["popup"]);
   }
+});
+
+test("catalog sync starts without waiting for admin lookup and failed sync stays restricted", async () => {
+  const a = setup();
+  let resolveAdmin;
+  a.plugin.db = { collection: () => ({ doc: () => ({ get: () => new Promise(resolve => { resolveAdmin = resolve; }) }) }) };
+  const pending = a.plugin.handleAuthState(user);
+  await flush();
+  assert.ok(a.calls.some(call => call === "catalog"));
+  assert.ok(a.calls.some(call => Array.isArray(call) && call[0] === "catalog-ready" && call[1] === true));
+  resolveAdmin({ exists: false });
+  await pending;
+  a.calls.length = 0;
+  a.plugin.pullFromFirestore = async () => { throw new Error("offline"); };
+  await a.plugin.refreshCatalog(user.uid);
+  assert.deepEqual(a.calls.filter(call => Array.isArray(call) && call[0] === "catalog-ready"), [["catalog-ready", false]]);
 });
 
 test("blocked popup explains how to open the login without starting a redirect loop", async () => {

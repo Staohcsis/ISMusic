@@ -391,7 +391,7 @@ test("artist detail shows bio, albums and tracks and hides creator actions for l
     }
     return elements.get(id);
   };
-  const Store = { state: { artists: [{ ...artist, bio: "Artist bio" }], tracks: [track("one")] },
+  const Store = { state: { artists: [{ ...artist, bio: "Artist bio" }], tracks: [track("one")] }, availableArtists() { return this.state.artists; }, availableTracks() { return this.state.tracks; },
     getArtist: () => artist, getAlbums: () => [{ id: "album", artistId: "artist", name: "Debut" }], albumTrackList: () => [track("one")], isInLibrary: () => false, getPlayCount: () => 0, isSingle: () => true, trackLabel: () => "Single", releaseDate: () => null };
   const context = vm.createContext({ document: { getElementById: get, querySelector: () => null }, Store, Utils: { esc: value => String(value ?? ""), emptyState: text => text, releaseDateHtml: () => "" }, StorageEngine: { savedIds: new Set(), syncingIds: new Set() }, AuthzPlugin: { canEditArtist: () => false }, ISMusicConfig: { driveAccess: "public" } });
   context.window = context;

@@ -103,17 +103,22 @@
     libraryReady: {},
     libraryFlushing: new Set(),
     authVersion: 0,
+    catalogRequest: 0,
 
     init() {
       if (this.isReady) return;
       if (!window.firebase) {
-        this.showAuthError(new Error("ログインサービスを読み込めません。接続を確認して再読み込みしてください。"));
+        if (!App.offlineMode || typeof StorageEngine === "undefined" || !StorageEngine.savedIds?.size) this.showAuthError(new Error("ログインサービスを読み込めません。接続を確認して再読み込みしてください。"));
         return;
       }
       try {
         const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
         this.auth = firebase.auth(app);
         this.db = firebase.firestore(app);
+        const persistence = firebase.auth.Auth?.Persistence?.LOCAL;
+        if (persistence && typeof this.auth.setPersistence === "function") {
+          Promise.resolve(this.auth.setPersistence(persistence)).catch(err => console.warn("auth persistence failed", err));
+        }
       } catch (err) {
         this.showAuthError(err);
         return;
@@ -147,6 +152,8 @@
       const version = ++this.authVersion;
       if (!user) {
         Utils.finishTask("catalog-sync");
+        this.catalogRequest++;
+        App.setCatalogReady?.(false);
         this.unsubscribeCatalog();
         this.unsubscribePersonalPlays();
         Store.setUser(null);
@@ -155,7 +162,8 @@
         AuthzPlugin.requests = [];
         AuthzPlugin.applyRoleUI();
         this.updateAuthUI(null);
-        gate?.classList.remove("hidden");
+        if (App.networkOnline && !App.manualOffline) gate?.classList.remove("hidden");
+        else if (typeof StorageEngine === "undefined" || !StorageEngine.savedIds?.size) gate?.classList.remove("hidden");
         if (AuthzPlugin.reqUnsub) { AuthzPlugin.reqUnsub(); AuthzPlugin.reqUnsub = null; }
         document.getElementById("navApprovals")?.classList.add("hidden");
         document.getElementById("btnMobileLogout")?.classList.add("hidden");
@@ -179,20 +187,34 @@
       this.unsubscribeCatalog();
       this.unsubscribePersonalPlays();
       this.subscribePersonalLibrary(user.uid);
-      try {
-        Utils.startTask("catalog-sync", "楽曲・アーティスト情報を同期中...");
-        const adminDoc = await this.db.collection("admins").doc(user.uid).get().catch(err => { console.warn("admin lookup failed", err); return null; });
-        if (version !== this.authVersion) return;
-        AuthzPlugin.isAdminUser = Boolean(adminDoc && adminDoc.exists);
-        await this.pullFromFirestore();
-        if (version !== this.authVersion) return;
+      this.subscribePersonalPlays(user.uid);
+      this.subscribeCatalog();
+      Promise.resolve().then(() => this.db.collection("admins").doc(user.uid).get()).then(doc => {
+        if (version !== this.authVersion || Store.state.currentUser?.uid !== user.uid) return;
+        AuthzPlugin.isAdminUser = Boolean(doc && doc.exists);
+        AuthzPlugin.applyRoleUI();
         this.subscribeApprovalRequests();
-        this.subscribeCatalog();
-        this.subscribePersonalPlays(user.uid);
+      }).catch(err => { if (version === this.authVersion) console.warn("admin lookup failed", err); });
+      await this.refreshCatalog(user.uid);
+    },
+
+    async refreshCatalog(uid = Store.state.currentUser?.uid) {
+      if (!uid || !this.db) return;
+      const request = ++this.catalogRequest;
+      App.setCatalogReady?.(false);
+      Utils.startTask("catalog-sync", "楽曲・アーティスト情報を同期中...");
+      try {
+        const synced = await this.pullFromFirestore();
+        if (request !== this.catalogRequest || Store.state.currentUser?.uid !== uid) return;
+        if (synced === false) {
+          Utils.finishTask("catalog-sync");
+          return;
+        }
+        App.setCatalogReady?.(true);
         Utils.finishTask("catalog-sync");
       } catch (err) {
         console.error("Firestore sync failed", err);
-        if (version === this.authVersion) Utils.finishTask("catalog-sync", `同期できません: ${err.message}`, true);
+        if (request === this.catalogRequest && Store.state.currentUser?.uid === uid) Utils.finishTask("catalog-sync", `同期できません: ${err.message}`, true);
       }
     },
 
@@ -454,6 +476,7 @@
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         if (this.isSubmittingArtist) return;
+        if (App.offlineMode) return alert("オフライン中はアーティスト情報を送信できません。");
         const user = this.auth.currentUser;
         if (!user) return alert("Googleログインしてください。");
 
@@ -572,9 +595,9 @@
 
     async pullFromFirestore() {
       const [artistsSnap, tracksSnap, albumsSnap, approvedSnap] = await Promise.all([
-        this.db.collection("artists").get(),
-        this.db.collection("tracks").get(),
-        this.db.collection("albums").get().catch(err => {
+        this.db.collection("artists").get({ source: "server" }),
+        this.db.collection("tracks").get({ source: "server" }),
+        this.db.collection("albums").get({ source: "server" }).catch(err => {
           console.error("album sync failed", err);
           Utils.toast(`アルバムを同期できません: ${err.message}`, { type: "error" });
           return { docs: [] };
@@ -592,7 +615,9 @@
       ]);
       AuthzPlugin.applyRoleUI();
       this.updateAuthUI(Store.state.currentUser, `曲:${Store.state.tracks.length}/芸:${Store.state.artists.length}`);
+      Store.save();
       App.renderAll();
+      return ![artistsSnap, tracksSnap, albumsSnap].some(snap => snap.metadata?.fromCache);
     },
 
     unsubscribeCatalog() {
@@ -674,18 +699,22 @@
     },
 
     subscribeCatalog() {
+      if (this.catalogUnsubs.length) return;
       const onError = err => { console.error("Firestore subscription failed", err); Utils.toast(`同期できません: ${err.message}`); };
       this.catalogUnsubs.push(this.db.collection("artists").onSnapshot(snap => {
         Store.state.artists = snap.docs.map(d => ({ ...d.data(), id: d.id }));
         AuthzPlugin.applyRoleUI();
+        if (!snap.metadata?.fromCache) Store.save();
         App.renderAll();
       }, onError));
       this.catalogUnsubs.push(this.db.collection("albums").onSnapshot(snap => {
         Store.state.albums = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+        if (!snap.metadata?.fromCache) Store.save();
         App.renderAll();
       }, onError));
       this.catalogUnsubs.push(this.db.collection("tracks").onSnapshot(snap => {
         Store.replaceTracks(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+        if (!snap.metadata?.fromCache) Store.save();
         App.renderAll();
         if (App.currentTrackId && !Store.state.tracks.some(t => t.id === App.currentTrackId)) App.resetPlayback();
       }, onError));
@@ -737,6 +766,7 @@
     },
 
     async approveRequest(reqId) {
+      if (App.offlineMode) return Utils.toast("オフライン中は承認できません。");
       if (this.busyRequestIds.has(reqId)) return;
       const req = AuthzPlugin.requests.find(r => r.id === reqId);
       if (!req) return;
@@ -778,6 +808,7 @@
     },
 
     async rejectRequest(reqId) {
+      if (App.offlineMode) return Utils.toast("オフライン中は却下できません。");
       if (this.busyRequestIds.has(reqId)) return;
       const req = AuthzPlugin.requests.find(r => r.id === reqId);
       if (!Utils.confirmDanger(`「${req?.name || "この申請"}」を却下しますか？`, "申請者は再申請できます。")) return;
@@ -817,6 +848,13 @@
   };
 
   window.FirebaseSyncPlugin = FirebaseSyncPlugin;
-  App.hooks.onInit.push(() => FirebaseSyncPlugin.init());
+  App.hooks.onInit.push(() => {
+    if (window.firebase) return FirebaseSyncPlugin.init();
+    const sdk = document.getElementById("firebaseFirestoreSdk");
+    if (sdk) {
+      sdk.addEventListener("load", () => FirebaseSyncPlugin.init(), { once: true });
+      sdk.addEventListener("error", () => FirebaseSyncPlugin.init(), { once: true });
+    } else window.addEventListener?.("load", () => FirebaseSyncPlugin.init(), { once: true });
+  });
   App.init();
 })();
