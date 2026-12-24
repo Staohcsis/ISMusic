@@ -455,12 +455,12 @@ window.runISMusicTests = async () => {
       state.tracks = [a, b];
     });
 
-    await test("navigation, hero actions, and accessible player controls stay connected", () => {
+    await test("navigation and accessible player controls stay connected", () => {
       const navigate = App.navigate;
       const views = [];
       App.navigate = view => views.push(view);
-      document.querySelector(".hero-actions [data-view='newReleases']").click();
-      assert(views.includes("newReleases"), "hero action disconnected");
+      document.querySelector("#mobileNav [data-view='newReleases']").click();
+      assert(views.includes("newReleases"), "navigation action disconnected");
       App.navigate = original.navigate;
       App.navigate("search");
       assert(document.querySelector("#mobileNav [data-view='search']").classList.contains("active"), "mobile navigation inactive");
@@ -472,7 +472,7 @@ window.runISMusicTests = async () => {
       assert(document.querySelector("#btnPlay use").getAttribute("href") === "#icon-pause", "pause icon missing");
       App.setPlayButton(false);
       assert(document.getElementById("loginGate").getAttribute("aria-labelledby") === "loginTitle", "login dialog label missing");
-      assert(App.trackCardHtml(a, 0).includes("card-play"), "card play overlay missing");
+      assert(!App.trackCardHtml(a, 0).includes("card-play"), "track card still plays directly");
     });
 
     await test("scrolling keeps only the back button floating and leaves detail headings behind", () => {
@@ -601,18 +601,16 @@ window.runISMusicTests = async () => {
       } finally { section.classList.toggle("hidden", hidden); }
     });
 
-    await test("home play icon is centered inside its circular button", () => {
+    await test("track cards are borderless and expose only title and artist", () => {
       const wrapper = document.createElement("div");
       wrapper.style.width = "180px";
       wrapper.innerHTML = App.trackCardHtml(a, 0);
       document.body.appendChild(wrapper);
       try {
-        const button = wrapper.querySelector(".card-play").getBoundingClientRect();
-        const icon = wrapper.querySelector(".card-play .icon");
-        const box = icon.getBoundingClientRect();
-        assert(Math.abs((box.left + box.width / 2) - (button.left + button.width / 2)) < 1, "play icon is horizontally shifted");
-        assert(Math.abs((box.top + box.height / 2) - (button.top + button.height / 2)) < 1, "play icon is vertically shifted");
-        assert(getComputedStyle(icon).marginLeft === "0px", "play icon still has a manual offset");
+        const card = wrapper.querySelector(".track-card");
+        assert(card.dataset.trackMenu !== undefined && card.querySelector(".card-title") && card.querySelector(".card-meta"), "track card information missing");
+        assert(!card.querySelector(".card-play, .more-btn, .badge"), "track card still exposes playback or extra metadata");
+        assert(getComputedStyle(card).borderTopWidth === "0px" && getComputedStyle(card).backgroundColor === "rgba(0, 0, 0, 0)", "track card is not borderless");
         const shape = document.querySelector("#icon-play path").getBBox();
         assert(Math.abs(shape.x + shape.width / 2 - 12) < 0.1, "play triangle shape is off-center");
       } finally { wrapper.remove(); }
@@ -791,7 +789,7 @@ window.runISMusicTests = async () => {
       } finally { Utils.fetchJson = fetch; EditAndStampPlugin.getFirebaseIdToken = token; }
     });
 
-    await test("all themes use glass and white hero search remains readable", () => {
+    await test("all themes use glass and white pickup actions remain readable", () => {
       const theme = Preferences.theme;
       try {
         for (const value of ["black", "white", "aqua"]) {
@@ -799,7 +797,7 @@ window.runISMusicTests = async () => {
           assert(getComputedStyle(document.querySelector(".header-account")).backdropFilter.includes("blur"), `${value} lacks glass surfaces`);
         }
         Preferences.setTheme("white");
-        const button = document.querySelector(".hero-actions [data-view='search']");
+        const button = document.getElementById("newPickupShuffle");
         assert(getComputedStyle(button).color === "rgb(255, 255, 255)", "white theme search button is invisible");
         assert(getComputedStyle(button).backgroundColor !== "rgba(0, 0, 0, 0)", "white theme search button has no surface");
       } finally { Preferences.setTheme(theme); }
@@ -849,20 +847,23 @@ window.runISMusicTests = async () => {
       header.classList.toggle("hidden", hidden);
     });
 
-    await test("desktop and tablet playback bar stays above the visible viewport bottom", () => {
+    await test("desktop sidebar extends to the viewport and the mini player is centered in the remaining area", () => {
       if (matchMedia(ISMusicConfig.mobileLayoutQuery).matches) return;
-      const bar = document.querySelector(".player-bar").getBoundingClientRect();
+      const bar = document.querySelector(".mini-player").getBoundingClientRect();
       const shell = document.querySelector(".app-shell").getBoundingClientRect();
-      assert(Math.abs(bar.bottom - innerHeight) < 1, "playback bar is below the visible viewport");
-      assert(shell.bottom <= bar.top + 1, "content overlaps the playback bar");
-      assert(getComputedStyle(document.querySelector(".player-bar")).position === "fixed", "playback bar can move behind browser chrome");
+      const sidebar = document.querySelector(".sidebar").getBoundingClientRect();
+      assert(Math.abs(shell.bottom - innerHeight) < 1 && Math.abs(sidebar.bottom - innerHeight) < 1, "sidebar does not reach the viewport bottom");
+      assert(Math.abs((bar.left + bar.right) / 2 - (sidebar.right + innerWidth) / 2) < 1, "mini player is not centered in the content area");
+      assert(bar.left > sidebar.right && bar.bottom < innerHeight, "mini player overlaps the sidebar or viewport edge");
+      assert(getComputedStyle(document.querySelector(".mini-player")).position === "fixed", "mini player can move behind browser chrome");
     });
 
     await test("widths up to 1100 use mobile navigation and wider screens keep desktop controls", () => {
       const mobile = matchMedia(ISMusicConfig.mobileLayoutQuery).matches;
       assert(mobile === (innerWidth <= 1100), "mobile breakpoint is not 1100px");
       assert(getComputedStyle(document.getElementById("mobileNav")).display === (mobile ? "grid" : "none"), "navigation does not follow the tablet breakpoint");
-      assert(getComputedStyle(document.querySelector(".player-bar")).display === (mobile ? "none" : "grid"), "playback layout does not follow the tablet breakpoint");
+      assert(getComputedStyle(document.querySelector(".player-bar")).display === "none", "legacy playback bar is still visible");
+      assert(getComputedStyle(document.getElementById("miniPlayer")).display === "flex", "mini player is hidden");
       assert(App.defaultLyricsVisible() === !mobile, "lyrics default does not follow the tablet breakpoint");
     });
 
@@ -877,9 +878,7 @@ window.runISMusicTests = async () => {
       const card = document.querySelector(".track-card");
       assert(getComputedStyle(card).backdropFilter === "none", "scrolling card still blurs");
       assert(!card.querySelector(".card-actions"), "old bottom controls remain");
-      const play = card.querySelector(".cover-wrap .card-play");
-      assert(play && getComputedStyle(play).borderRadius === "50%", "artwork play button is not round");
-      assert(getComputedStyle(play).opacity === "1", "artwork play button is hidden");
+      assert(!card.querySelector(".cover-wrap .card-play"), "track artwork still plays directly");
       const menu = document.getElementById("trackMenu");
       assert(getComputedStyle(menu).backdropFilter.includes("blur"), "menu lacks glass effect");
       assert(getComputedStyle(menu).backgroundColor.startsWith("rgba") && Number(getComputedStyle(menu).backgroundColor.split(",")[3].replace(")", "")) >= 0.85, "menu is too transparent");
@@ -1069,11 +1068,11 @@ window.runISMusicTests = async () => {
       document.getElementById("miniPlayer").classList.toggle("hidden", hidden);
     });
 
-    await test("track cards put play on artwork and keep library and download in the menu", () => {
+    await test("track cards keep library and download in the long-press menu", () => {
       const library = state.myLibraryIds;
       state.myLibraryIds = [];
       const html = App.trackCardHtml(a, 0);
-      assert(html.includes('data-action="card-play"') && !html.includes("card-actions"), "card play not moved to artwork");
+      assert(html.includes("data-track-menu") && !html.includes('data-action="card-play"'), "track card still plays directly");
       const button = document.createElement("button");
       document.body.appendChild(button);
       TrackMenu.open({ currentTarget: button }, a.id, button);
@@ -1221,7 +1220,7 @@ window.runISMusicTests = async () => {
         assert(Store.albumTracks(state.tracks[0]).map(t => t.id).join(",") === "audit-c,audit-b,audit-a", "album order incorrect");
         App.detailTrackId = a.id; App.renderTrackDetail();
         const rows = [...document.querySelectorAll("#detailTracks .album-track")];
-        assert(rows.length === 3 && rows[1].textContent.includes("2:05") && rows[1].querySelector('[data-action="menu"]'), "track row missing duration or menu");
+        assert(rows.length === 3 && rows[1].textContent.includes("2:05") && rows[1].hasAttribute("data-track-menu"), "track row missing duration or long-press menu");
         assert(document.getElementById("detailLibrary").querySelector("svg") && document.getElementById("detailDownload").querySelector("svg"), "detail actions are not icon-only");
         assert(getComputedStyle(document.getElementById("detailLibrary")).color === getComputedStyle(document.getElementById("detailDownload")).color, "detail action colors differ");
         assert(document.getElementById("tTrackNumber").min === "1" && document.getElementById("tTrackNumber").max === "999", "track number input missing");

@@ -23,7 +23,7 @@ function setup(localStorage = storage()) {
     if (!elements.has(id)) {
       const classes = new Set(), events = new Map();
       elements.set(id, {
-        id, value: id === "volBar" || id === "nowVol" ? "0.8" : "", dataset: {}, style: {},
+        id, value: ["volBar", "nowVol", "miniVol"].includes(id) ? "0.8" : "", dataset: {}, style: {},
         classList: {
           add: name => classes.add(name), remove: name => classes.delete(name),
           contains: name => classes.has(name),
@@ -72,9 +72,11 @@ test("default volume is 80% and restored in both controls on startup", async () 
   assert.equal(a.get("audioEl").volume, 0.8);
   assert.equal(a.get("volBar").value, 0.8);
   assert.equal(a.get("nowVol").value, 0.8);
+  assert.equal(a.get("miniVol").value, 0.8);
   a.get("volBar").value = "0.37";
   a.get("volBar").fire("input");
   assert.equal(a.get("nowVol").value, 0.37);
+  assert.equal(a.get("miniVol").value, 0.37);
   assert.equal(localStorage.getItem("ismusic_volume"), "0.37");
   a = setup(localStorage);
   await a.app.init();
@@ -121,6 +123,17 @@ test("native volume changes sync controls and persist, without repeated writes",
   for (const value of [-1, 2, NaN]) a.app.setVolume(value);
   assert.equal(a.get("audioEl").volume, 0.25);
   assert.equal(a.localStorage.writes.length, 2);
+});
+
+test("desktop mini volume updates the shared audio and other volume controls", async () => {
+  const a = setup();
+  await a.app.init();
+  a.get("miniVol").value = "0.42";
+  a.get("miniVol").fire("input");
+  assert.equal(a.get("audioEl").volume, 0.42);
+  assert.equal(a.get("volBar").value, 0.42);
+  assert.equal(a.get("nowVol").value, 0.42);
+  assert.equal(a.localStorage.getItem("ismusic_volume"), "0.42");
 });
 
 test("invalid stored volumes fall back to 80% and storage failures do not block playback controls", async () => {

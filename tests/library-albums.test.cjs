@@ -168,7 +168,8 @@ test("library categories never fall back to unregistered tracks, artists, albums
   assert.match(a.render("artists"), /data-artist-id="artist"/);
   assert.doesNotMatch(a.render("artists"), /data-artist-id="other"/);
   assert.match(a.render("albums"), /data-album="Album"/);
-  assert.match(a.render("albums"), /1 曲/);
+  assert.match(a.render("albums"), /class="card-meta">Artist/);
+  assert.doesNotMatch(a.render("albums"), /1 曲/);
   assert.doesNotMatch(a.render("albums"), /Other album/);
   assert.match(a.render("genres"), /data-genre="Rock"/);
   assert.doesNotMatch(a.render("genres"), /Jazz|Pop/);

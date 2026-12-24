@@ -48,6 +48,40 @@ function setup() {
   return { Store, App, Search, get: element, types };
 }
 
+test("home removes Discover and new releases contains a pickup block at the top", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const home = html.match(/<section id="view-home">([\s\S]*?)<\/section>/)?.[1];
+  const releases = html.match(/<section id="view-newReleases"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.doesNotMatch(home, /home-hero|ISMusic \/ DISCOVER/);
+  assert.match(releases, /id="newPickup"/);
+  assert.ok(releases.indexOf('id="newPickup"') < releases.indexOf('class="page-header"'));
+  assert.match(releases, /id="newPickupOpen"/);
+  assert.match(releases, /id="newPickupShuffle"/);
+});
+
+test("pickup chooses visible tracks, keeps its selection, and can shuffle to another track", () => {
+  const a = setup();
+  a.Store.state.tracks = [
+    { id: "one", title: "First", artistId: "a" }, { id: "two", title: "Second", artistId: "b" },
+    { id: "private", title: "Album only", artistId: "a", singleRelease: false }
+  ];
+  a.App.renderNewReleases();
+  assert.equal(a.App.pickupTrackId, "one");
+  assert.equal(a.get("newPickupTitle").textContent, "First");
+  assert.equal(a.get("newPickupArtist").textContent, "North");
+  a.App.renderNewReleases();
+  assert.equal(a.App.pickupTrackId, "one");
+  a.App.renderNewPickup(true);
+  assert.equal(a.App.pickupTrackId, "two");
+  a.App.pickupTrackId = "private";
+  a.App.renderNewPickup();
+  assert.equal(a.App.pickupTrackId, "one");
+  a.Store.state.tracks = [];
+  a.App.renderNewPickup();
+  assert.equal(a.App.pickupTrackId, null);
+  assert.equal(a.get("newPickup").classList.contains("hidden"), true);
+});
+
 test("mixed search returns artists, albums and tracks and normalizes full-width queries", () => {
   const { Search, get } = setup();
   Search.setFilter({ q: "ＡＵＲＯＲＡ" });
@@ -85,6 +119,17 @@ test("track filters stay exact and empty searches show explicit category feedbac
   assert.match(get("searchGrid").innerHTML, /楽曲・アルバム・アーティストがありません/);
   Search.setFilter({ q: "missing", type: "artists" });
   assert.match(get("searchGrid").innerHTML, /アーティストがありません/);
+});
+
+test("track cards show only title and artist and expose long-press instead of direct playback", () => {
+  const { App } = setup();
+  const html = App.trackCardHtml({ ...tracks[0], genre: "Rock", playCount: 10 }, 0);
+  assert.match(html, /data-action="track" data-track-id="one" data-track-menu/);
+  assert.match(html, /class="card-title">Aurora Song/);
+  assert.match(html, /class="card-meta">North/);
+  assert.doesNotMatch(html, /card-play|more-btn|badge|Night Drive|Rock|>10</);
+  assert.doesNotMatch(App.albumTrackHtml(tracks[0], 0), /data-action="menu"/);
+  assert.match(App.albumTrackHtml(tracks[0], 0), /data-track-menu/);
 });
 
 test("typing a query updates all categories and reset restores track browsing", () => {
@@ -177,14 +222,13 @@ test("album and artist home rows also expose more only above ten", () => {
   assert.equal((get("homeMoreGrid").innerHTML.match(/data-action="album"/g) || []).length, 12);
 });
 
-test("release dates use Japan time and albums show only their year on cards", () => {
+test("release dates use Japan time and album dates stay in details rather than cards", () => {
   const { Store, App, get } = setup();
   const date = Date.UTC(2025, 0, 1, 15, 0);
   Store.state.albums[0].createdAt = date;
   Store.state.albums[0].updatedAt = Date.UTC(2026, 0, 1);
   const card = App.albumCardHtml(Store.state.albums[0]);
-  assert.match(card, /<time datetime="2025-01-02">2025<\/time>/);
-  assert.doesNotMatch(card, /2025年/);
+  assert.doesNotMatch(card, /2025|<time/);
   App.detailAlbum = { id: "night", artistId: "a", name: "Night Drive" };
   App.renderAlbumDetail();
   assert.match(get("albumReleaseDate").innerHTML, /公開日：<time datetime="2025-01-02">2025年1月2日<\/time>/);
@@ -209,13 +253,16 @@ test("track details show their publication date and legacy albums use the earlie
   assert.equal(Store.releaseDate(album, true).getTime(), date);
 });
 
-test("album cards expose playback and disable it when there are no tracks", () => {
+test("album cards show only album and artist and playback stays in album details", () => {
   const { Store, App } = setup();
   const card = App.albumCardHtml(Store.state.albums[0]);
-  assert.match(card, /data-action="album-play" data-album-id="night"/);
-  assert.match(card, /aria-label="Night Driveを再生"/);
-  assert.doesNotMatch(card, /disabled/);
-  assert.match(App.albumCardHtml(Store.state.albums[1]), /title="収録曲がありません" disabled/);
+  assert.match(card, /data-action="album" data-album="Night Drive"/);
+  assert.match(card, /class="card-title">Night Drive/);
+  assert.match(card, /class="card-meta">North/);
+  assert.doesNotMatch(card, /card-play|album-play|disabled|曲|<time/);
+  assert.doesNotMatch(App.albumCardHtml(Store.state.albums[1]), /card-play|disabled|曲/);
+  assert.doesNotMatch(App.artistCardHtml({ ...artists[0], bio: "Hidden bio" }), /Hidden bio|card-meta|card-play/);
+  assert.match(App.artistCardHtml(artists[0]), /class="card-title"[^>]*>North/);
 });
 
 test("album playback queues ordered tracks and detail playback is disabled for empty albums", () => {

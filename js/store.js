@@ -4,6 +4,10 @@ const Store = {
   PLAY_KEY: "ismusic_v3_play_counts",
   LIB_SYNC_KEY: "ismusic_v3_library_sync",
   LEGACY_OWNER_KEY: "ismusic_v3_legacy_owner",
+  catalogSavePending: null,
+  catalogSaveResolve: null,
+  catalogStorageFailed: false,
+  legacyCatalog: null,
   state: {
     currentUser: null,
     artists: [],
@@ -59,12 +63,34 @@ const Store = {
     try {
       const saved = localStorage.getItem(this.STORAGE_KEY) || localStorage.getItem("ismusic_v2_data");
       if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.artists)) this.state.artists = parsed.artists;
-        if (Array.isArray(parsed.tracks)) this.state.tracks = this.uniqueTracks(parsed.tracks);
-        if (Array.isArray(parsed.albums)) this.state.albums = parsed.albums;
+        this.legacyCatalog = JSON.parse(saved);
+        this.applyCatalog(this.legacyCatalog);
       }
     } catch (e) { console.warn("load failed", e); }
+  },
+  applyCatalog(catalog) {
+    if (!catalog) return;
+    if (Array.isArray(catalog.artists)) this.state.artists = catalog.artists;
+    if (Array.isArray(catalog.tracks)) this.state.tracks = this.uniqueTracks(catalog.tracks);
+    if (Array.isArray(catalog.albums)) this.state.albums = catalog.albums;
+  },
+  catalogSnapshot() {
+    return { artists: this.state.artists, tracks: this.state.tracks, albums: this.state.albums };
+  },
+  clearLegacyCatalog() {
+    for (const key of [this.STORAGE_KEY, "ismusic_v2_data"]) {
+      try { localStorage.removeItem(key); } catch (err) { console.warn("[ISMusic:storage] legacy catalog cleanup failed", err); }
+    }
+    this.legacyCatalog = null;
+  },
+  async loadCatalog() {
+    if (typeof StorageEngine === "undefined" || typeof StorageEngine.getCatalog !== "function" || !StorageEngine.db) return;
+    try {
+      const saved = await StorageEngine.getCatalog();
+      if (saved) this.applyCatalog(saved);
+      if (this.legacyCatalog && !saved) await StorageEngine.saveCatalog(this.legacyCatalog);
+      if (saved || this.legacyCatalog) this.clearLegacyCatalog();
+    } catch (err) { console.warn("[ISMusic:storage] catalog restore failed", err); }
   },
   personalKey(key, uid = this.state.currentUser?.uid) { return uid ? `${key}_${uid}` : ""; },
   setUser(user) {
@@ -108,13 +134,32 @@ const Store = {
     } catch (e) { console.warn("personal data load failed", e); }
   },
   save() {
+    if (typeof StorageEngine === "undefined" || typeof StorageEngine.saveCatalog !== "function" || !StorageEngine.db) return Promise.resolve(false);
+    if (!this.catalogSavePending) {
+      this.catalogSavePending = new Promise(resolve => { this.catalogSaveResolve = resolve; });
+      Promise.resolve().then(() => this.flushCatalog());
+    }
+    return this.catalogSavePending;
+  },
+  async flushCatalog() {
+    const resolve = this.catalogSaveResolve;
+    this.catalogSavePending = null;
+    this.catalogSaveResolve = null;
     try {
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify({
-        artists: this.state.artists,
-        tracks: this.state.tracks,
-        albums: this.state.albums
-      }));
-    } catch (e) { console.warn("save failed", e); }
+      await StorageEngine.saveCatalog(this.catalogSnapshot());
+      this.catalogStorageFailed = false;
+      if (this.legacyCatalog) this.clearLegacyCatalog();
+      if (resolve) resolve(true);
+      return true;
+    } catch (err) {
+      if (!this.catalogStorageFailed) {
+        console.warn("[ISMusic:storage] catalog save failed", err);
+        if (typeof Utils !== "undefined" && typeof Utils.toast === "function") Utils.toast("カタログを端末に保存できません。音源は維持されています。", { type: "error" });
+      }
+      this.catalogStorageFailed = true;
+      if (resolve) resolve(false);
+      return false;
+    }
   },
   saveLibrary(sync = true) {
     try {

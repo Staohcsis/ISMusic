@@ -1,6 +1,6 @@
 const StorageEngine = {
   DB_NAME: "ismusic_storage_v2",
-  DB_VER: 2,
+  DB_VER: 3,
   db: null,
   opfsAvailable: false,
   savedIds: new Set(),
@@ -21,6 +21,7 @@ const StorageEngine = {
         if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "trackId" });
         if (!db.objectStoreNames.contains("audioBlobs")) db.createObjectStore("audioBlobs", { keyPath: "trackId" });
         if (!db.objectStoreNames.contains("coverBlobs")) db.createObjectStore("coverBlobs", { keyPath: "trackId" });
+        if (!db.objectStoreNames.contains("catalog")) db.createObjectStore("catalog", { keyPath: "id" });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -30,6 +31,9 @@ const StorageEngine = {
   idbGet(s, k) { return new Promise((res, rej) => { const tx = this.db.transaction(s, "readonly"); const r = tx.objectStore(s).get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => rej(r.error); }); },
   idbDelete(s, k) { return new Promise((res, rej) => { const tx = this.db.transaction(s, "readwrite"); tx.objectStore(s).delete(k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); },
   idbAll(s) { return new Promise((res, rej) => { const tx = this.db.transaction(s, "readonly"); const r = tx.objectStore(s).getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error); }); },
+
+  async getCatalog() { return this.db ? this.idbGet("catalog", "library") : null; },
+  async saveCatalog(catalog) { if (this.db) await this.idbPut("catalog", { id: "library", ...catalog }); },
 
   async getOpfsTracksDir(create = false) {
     if (!this.opfsAvailable) return null;

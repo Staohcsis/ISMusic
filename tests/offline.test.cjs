@@ -60,7 +60,7 @@ async function setup({ online = true, records = [], catalog = null, opfs = false
   Storage.readAudioFromOpfs = async id => opfsFiles.get(id) || null;
   Storage.idbAll = async store => [...data].filter(([key]) => key.startsWith(`${store}:`)).map(([, value]) => value);
   Storage.idbGet = async (store, key) => data.get(`${store}:${key}`) || null;
-  Storage.idbPut = async (store, value) => data.set(`${store}:${value.trackId}`, value);
+  Storage.idbPut = async (store, value) => data.set(`${store}:${value.trackId || value.id}`, value);
   Storage.idbDelete = async (store, key) => data.delete(`${store}:${key}`);
   await App.init();
   return { context, Store, App, Storage, Search, Utils, get, calls, data, opfsFiles, localStorage, notices, setOnline: value => { navigator.onLine = value; handlers[value ? "online" : "offline"]?.(); } };
@@ -142,6 +142,68 @@ test("download snapshots persist track, lyrics, artist and album without account
   a.Store.state.tracks = [];
   a.Storage.restoreCatalog();
   assert.equal(a.Store.state.tracks[0].title, "Saved");
+});
+
+test("large legacy catalogs migrate to IndexedDB and free localStorage without touching downloads", async () => {
+  const catalog = { tracks: [{ id: "legacy", title: "Legacy", lyrics: "x".repeat(20000), coverUrl: "data:image/png;base64,large" }], artists: [{ id: "artist", name: "Artist" }], albums: [] };
+  const a = await setup({ records: [saved], catalog });
+  assert.equal(a.data.get("catalog:library").tracks[0].title, "Legacy");
+  assert.equal(a.localStorage.getItem("ismusic_v3_data"), null);
+  assert.ok(a.data.has("audioBlobs:saved"));
+  assert.equal(a.Store.state.tracks.find(track => track.id === "legacy").title, "Legacy");
+  a.Store.state.tracks = [{ id: "fresh", title: "Fresh" }];
+  assert.equal(await a.Store.save(), true);
+  assert.equal(a.data.get("catalog:library").tracks[0].id, "fresh");
+  assert.equal(a.localStorage.getItem("ismusic_v3_data"), null);
+});
+
+test("catalog writes coalesce and never retry oversized data in localStorage", async () => {
+  const a = await setup();
+  let writes = 0;
+  const put = a.Storage.idbPut;
+  a.Storage.idbPut = async (store, value) => { if (store === "catalog") writes++; return put(store, value); };
+  a.localStorage.setItem("ismusic_v3_data", "legacy");
+  a.Store.legacyCatalog = { tracks: [] };
+  a.Store.state.tracks = [{ id: "first" }];
+  const first = a.Store.save();
+  a.Store.state.tracks = [{ id: "latest" }];
+  const second = a.Store.save();
+  assert.equal(first, second);
+  assert.equal(await first, true);
+  assert.equal(writes, 1);
+  assert.equal(a.data.get("catalog:library").tracks[0].id, "latest");
+  assert.equal(a.localStorage.getItem("ismusic_v3_data"), null);
+});
+
+test("catalog database errors are surfaced once and preserve existing local fallback data", async () => {
+  const a = await setup();
+  a.localStorage.setItem("ismusic_v3_data", "legacy");
+  a.Store.legacyCatalog = { tracks: [] };
+  a.Storage.idbPut = async () => { throw new Error("database full"); };
+  a.Store.state.tracks = [{ id: "new" }];
+  assert.equal(await a.Store.save(), false);
+  assert.equal(await a.Store.save(), false);
+  assert.equal(a.calls.filter(message => String(message).includes("カタログを端末に保存できません")).length, 1);
+  assert.equal(a.localStorage.getItem("ismusic_v3_data"), "legacy");
+});
+
+test("IndexedDB upgrades preserve download stores and add a separate catalog store", async () => {
+  const stores = new Set(["meta", "audioBlobs", "coverBlobs"]);
+  const requests = [];
+  const indexedDB = { open: (name, version) => {
+    const request = {};
+    requests.push({ name, version });
+    Promise.resolve().then(() => {
+      request.onupgradeneeded({ target: { result: { objectStoreNames: { contains: name => stores.has(name) }, createObjectStore: name => stores.add(name) } } });
+      request.onsuccess();
+    });
+    return request;
+  } };
+  const storage = vm.runInNewContext(`${load("storage.js")}; StorageEngine;`, { indexedDB });
+  await storage.openIdb();
+  assert.deepEqual([...stores], ["meta", "audioBlobs", "coverBlobs", "catalog"]);
+  assert.equal(requests[0].name, "ismusic_storage_v2");
+  assert.ok(requests[0].version >= 3);
 });
 
 test("offline startup restores richer saved title, artist, lyrics and track and album artwork over stale catalog data", async () => {

@@ -1,8 +1,13 @@
 const TrackMenu = {
   el: document.getElementById("trackMenu"),
+  closeListener: null,
+  closeTimer: null,
   open(e, trackId, anchor = e.currentTarget) {
     const track = Store.state.tracks.find(t => t.id === trackId);
     if (!track) return;
+    if (this.closeTimer) clearTimeout(this.closeTimer);
+    if (this.closeListener) document.removeEventListener("click", this.closeListener);
+    this.closeListener = null;
     const isSaved = StorageEngine.savedIds.has(trackId);
     const inLib = Store.isInLibrary(trackId);
     const canEdit = window.AuthzPlugin?.canEditTrack(track);
@@ -31,6 +36,7 @@ const TrackMenu = {
       btn.addEventListener("click", async () => {
         const act = btn.dataset.act;
         this.el.classList.add("hidden");
+        if (this.closeListener) { document.removeEventListener("click", this.closeListener); this.closeListener = null; }
         if (act === "lib") Store.toggleLibrary(trackId);
         if (act === "save") await App.saveTrackOnly(trackId);
         if (act === "removeCache") await App.removeDownload(trackId);
@@ -39,9 +45,16 @@ const TrackMenu = {
         if (act === "delete") await window.EditAndStampPlugin?.deleteTrack(trackId);
       });
     });
-    setTimeout(() => {
-      const close = (ev) => { if (!this.el.contains(ev.target)) { this.el.classList.add("hidden"); document.removeEventListener("click", close); } };
-      document.addEventListener("click", close);
+    this.closeTimer = setTimeout(() => {
+      this.closeTimer = null;
+      this.closeListener = ev => {
+        if (!this.el.contains(ev.target)) {
+          this.el.classList.add("hidden");
+          document.removeEventListener("click", this.closeListener);
+          this.closeListener = null;
+        }
+      };
+      document.addEventListener("click", this.closeListener);
     }, 0);
   }
 };

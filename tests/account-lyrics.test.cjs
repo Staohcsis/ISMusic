@@ -136,8 +136,9 @@ test("timestamped blanks are retained as interludes without changing lyric index
   const app = vm.runInContext("App", a.context);
   app.renderLyrics();
   const html = a.get("lyricsContainer").innerHTML;
-  assert.match(html, /lyric-interlude" data-idx="1" data-index="1" aria-hidden="true"/);
+  assert.match(html, /lyric-interlude" data-idx="1" data-index="1" data-indices="1" aria-hidden="true"/);
   assert.match(html, /data-index="2"/);
+  assert.equal((html.match(/class="interlude-dot"/g) || []).length, 3);
   assert.equal((html.match(/class="lyric-line/g) || []).length, 3);
   a.Store.state.parsedLyrics = [{ time: 2, text: "" }];
   app.renderLyrics();
@@ -166,7 +167,7 @@ test("timed interludes clear the previous lyric and show dots only while active"
   app.renderLyrics();
   const box = a.get("lyricsContainer");
   assert.equal(box.classList.contains("lyrics-timed"), true);
-  assert.match(box.innerHTML, /・・・/);
+  assert.equal((box.innerHTML.match(/class="interlude-dot"/g) || []).length, 3);
   assert.match(box.innerHTML, /間奏/);
   const elements = [0, 1, 2].map(index => {
     const classes = new Set(index === 1 ? ["lyric-interlude"] : []);
@@ -188,6 +189,58 @@ test("timed interludes clear the previous lyric and show dots only while active"
   assert.equal(elements[1].classList.contains("active"), false);
   assert.equal(elements[1]["aria-hidden"], "true");
   assert.equal(elements[2].classList.contains("active"), true);
+});
+
+test("interlude dots fade sequentially and the last dot stays fully visible before the next lyric", () => {
+  const a = setup(), app = vm.runInContext("App", a.context);
+  const progress = (start, end, time) => Array.from(app.lyricInterludeProgress(start, end, time));
+  assert.deepEqual(progress(3, 6, 3), [0.22, 0.22, 0.22]);
+  assert.deepEqual(progress(3, 6, 3.3), [1, 0.22, 0.22]);
+  assert.deepEqual(progress(3, 6, 4.3), [1, 1, 0.22]);
+  assert.deepEqual(progress(3, 6, 5.3), [1, 1, 1]);
+  assert.deepEqual(progress(3, 6, 5.8), [1, 1, 1]);
+  const middle = app.lyricInterludeProgress(3, 6, 4.15);
+  assert.ok(middle[1] > 0.22 && middle[1] < 1);
+  a.Store.state.parsedLyrics = a.Utils.parseLyrics("00.0|first\n03.0|\n04.0|\n06.0|next");
+  app.renderLyrics();
+  assert.equal((a.get("lyricsContainer").innerHTML.match(/class="lyric-line lyric-interlude"/g) || []).length, 1);
+  assert.match(a.get("lyricsContainer").innerHTML, /data-indices="1,2"/);
+  assert.deepEqual(JSON.parse(JSON.stringify(app.lyricInterludeTiming(2))), { start: 3, end: 6 });
+  assert.deepEqual(JSON.parse(JSON.stringify(app.lyricInterludeTiming(1))), { start: 3, end: 6 });
+  const css = fs.readFileSync(path.join(__dirname, "..", "css", "app.css"), "utf8");
+  assert.match(css, /\.lyric-interlude \{ height: 0;[^}]*margin-block: -9px;[^}]*transition: height 0\.3s ease/);
+  assert.match(css, /\.lyric-interlude\.active \{ height: 2\.1em;[^}]*visibility: visible/);
+  assert.match(css, /\.interlude-dot \{ opacity: var\(--dot-opacity, 0\.22\); transition: opacity 0\.16s linear; \}/);
+});
+
+test("interludes are shown only for at least two seconds and short gaps keep the previous lyric active", () => {
+  const a = setup(), app = vm.runInContext("App", a.context);
+  a.Store.state.parsedLyrics = a.Utils.parseLyrics("00.0|first\n03.0|\n04.99|next\n06.0|\n08.0|last");
+  app.renderLyrics();
+  const html = a.get("lyricsContainer").innerHTML;
+  assert.equal((html.match(/class="lyric-line lyric-interlude"/g) || []).length, 1);
+  assert.match(html, /data-index="3"/);
+  assert.doesNotMatch(html, /data-index="1"/);
+  const elements = [0, 2, 3, 4].map(index => {
+    const classes = new Set(index === 3 ? ["lyric-interlude"] : []);
+    return { dataset: { index: String(index) }, classList: { contains: name => classes.has(name), toggle: (name, force) => force ? classes.add(name) : classes.delete(name) }, setAttribute(name, value) { this[name] = value; } };
+  });
+  a.context.document.querySelectorAll = () => elements;
+  app.scrollLyricIntoFocus = () => {};
+  a.get("audioEl").currentTime = 4;
+  app.onTimeUpdate();
+  assert.equal(elements[0].classList.contains("active"), true);
+  assert.equal(elements[2].classList.contains("active"), false);
+  a.get("audioEl").currentTime = 6;
+  app.onTimeUpdate();
+  assert.equal(elements[2].classList.contains("active"), true);
+  a.Store.state.parsedLyrics = a.Utils.parseLyrics("00.0|first\n03.0|");
+  assert.equal(app.lyricInterludeTiming(1), null);
+  app.renderLyrics();
+  assert.doesNotMatch(a.get("lyricsContainer").innerHTML, /lyric-interlude/);
+  a.get("audioEl").duration = 5;
+  app.renderLyrics();
+  assert.match(a.get("lyricsContainer").innerHTML, /lyric-interlude/);
 });
 
 test("changing tracks or resetting playback resets lyric scroll to the top", async () => {

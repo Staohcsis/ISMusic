@@ -80,18 +80,6 @@
       <!-- 1. ホーム -->
       <section id="view-home">
         <div class="offline-notice hidden" data-offline-notice role="status"><span>現在オフラインモードで動作中です。機能が制限されます。DL済み楽曲のみ再生できます。</span><button type="button" class="btn btn-sm btn-ghost" data-action="offline-retry">再接続</button></div>
-        <div class="home-hero">
-          <div class="hero-copy">
-            <span class="eyebrow">ISMusic / DISCOVER</span>
-            <h1 class="hero-title">次に好きになる、<br>ひとつの音。</h1>
-            <p>新しいアーティストとの出会いも、いつものお気に入りも。あなたの音楽をここで。</p>
-            <div class="hero-actions">
-              <button type="button" class="btn" data-action="navigate" data-view="newReleases"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>新着を聴く</button>
-              <button type="button" class="btn btn-ghost" data-action="navigate" data-view="search"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg>検索する</button>
-            </div>
-          </div>
-          <div class="hero-art" aria-hidden="true"><div class="hero-ring"></div><img class="hero-app-icon" src="./assets/app-background.jpg" alt=""><span>PLAY IT LOUD.</span></div>
-        </div>
         <div class="page-header">
           <div>
             <h2 class="page-title">ホーム</h2>
@@ -125,6 +113,13 @@
       <!-- 2. 新着 -->
       <section id="view-newReleases" class="hidden">
         <div class="offline-notice hidden" data-offline-notice role="status"><span>現在オフラインモードで動作中です。機能が制限されます。DL済み楽曲のみ再生できます。</span><button type="button" class="btn btn-sm btn-ghost" data-action="offline-retry">再接続</button></div>
+        <div class="home-hero pickup-hero hidden" id="newPickup">
+          <div class="hero-copy">
+            <span class="eyebrow">PICK UP</span><h2 class="hero-title" id="newPickupTitle"></h2><p id="newPickupArtist"></p>
+            <div class="hero-actions"><button type="button" class="btn" id="newPickupOpen"><svg class="icon" aria-hidden="true"><use href="#icon-music"></use></svg>楽曲詳細を見る</button><button type="button" class="btn btn-ghost" id="newPickupShuffle"><svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>別の曲を見る</button></div>
+          </div>
+          <div class="hero-art" id="newPickupArt" aria-hidden="true"><div class="hero-ring"></div></div>
+        </div>
         <div class="page-header">
           <div>
             <h1 class="page-title">新着</h1>
@@ -284,7 +279,7 @@
           <button type="button" class="btn btn-ghost" data-repeat-choice="off">1回再生</button><button type="button" class="btn btn-ghost" data-repeat-choice="all">全曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="one">1曲ループ</button><button type="button" class="btn btn-ghost" data-repeat-choice="single">1曲だけ</button>
         </div></div>
         <div class="form-card account-settings"><button type="button" class="btn btn-ghost" id="btnAccountLogout">ログアウト</button></div>
-        <div class="form-card account-settings"><h2>このアプリについて</h2><p>ISMusic — Music Library</p><p class="hint">お気に入りの音楽を見つけて、聴いて、持ち歩ける音楽ライブラリです。</p><p class="hint">バージョン: <span id="appVersion">1.5.4</span></p></div>
+        <div class="form-card account-settings"><h2>このアプリについて</h2><p>ISMusic — Music Library</p><p class="hint">お気に入りの音楽を見つけて、聴いて、持ち歩ける音楽ライブラリです。</p><p class="hint">バージョン: <span id="appVersion">1.6.9</span></p></div>
         <div class="form-card danger-zone" id="deleteAccountZone">
           <strong>アカウント削除（危険）</strong><p class="hint">アーティスト情報・投稿楽曲・サーバー上のデータが削除されます。この操作は取り消せません。</p>
           <div style="display:flex;justify-content:flex-end;"><button type="button" class="btn btn-danger" id="btnDeleteAccount">アカウントを削除する</button></div>
@@ -472,8 +467,12 @@
 
   <div class="mini-player" id="miniPlayer" role="button" tabindex="0" aria-label="再生画面を開く（曲は未選択）">
     <div class="mini-thumb" id="miniThumb">—</div><div class="mini-info"><div class="title-marquee" id="miniTitleMarquee"><strong id="miniTitle">未選択</strong></div><span id="miniArtist">—</span></div>
+    <button type="button" class="icon-btn mini-desktop-only" id="miniPrev" aria-label="前の曲" disabled><svg class="icon" aria-hidden="true"><use href="#icon-prev"></use></svg></button>
     <button type="button" class="play-btn" id="miniPlay" aria-label="再生" disabled><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
     <button type="button" class="icon-btn" id="miniNext" aria-label="次の曲" disabled><svg class="icon" aria-hidden="true"><use href="#icon-next"></use></svg></button>
+    <button type="button" class="icon-btn mini-desktop-only repeat-btn" id="miniRepeat" aria-label="1回再生" title="1回再生"><svg class="icon" aria-hidden="true"><use href="#icon-repeat"></use></svg></button>
+    <div class="mini-desktop-only mini-volume"><svg class="icon" aria-hidden="true"><use href="#icon-volume-low"></use></svg><input type="range" id="miniVol" min="0" max="1" step="0.01" value="0.8" aria-label="音量"><svg class="icon" aria-hidden="true"><use href="#icon-volume"></use></svg></div>
+    <div class="mini-progress mini-desktop-only" id="miniProgress" role="progressbar" aria-label="再生位置" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="miniProgressFill"></span></div>
   </div>
 
   <nav class="mobile-nav" id="mobileNav" aria-label="モバイルナビゲーション">

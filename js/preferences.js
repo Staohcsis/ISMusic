@@ -111,7 +111,7 @@ const Preferences = {
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", String(active));
     });
-    ["btnRepeat", "nowRepeat"].forEach(id => {
+    ["btnRepeat", "nowRepeat", "miniRepeat"].forEach(id => {
       const repeat = document.getElementById(id);
       if (!repeat) return;
       repeat.setAttribute("aria-label", this.repeatLabel());
@@ -235,6 +235,7 @@ const Preferences = {
     });
     document.getElementById("btnRepeat")?.addEventListener("click", () => this.cycleRepeat());
     document.getElementById("nowRepeat")?.addEventListener("click", () => this.cycleRepeat());
+    document.getElementById("miniRepeat")?.addEventListener("click", e => { e.stopPropagation(); this.cycleRepeat(); });
     document.getElementById("accountPhotoFile")?.addEventListener("change", e => {
       const file = e.target.files[0];
       if (this.avatarPreviewUrl) URL.revokeObjectURL(this.avatarPreviewUrl);

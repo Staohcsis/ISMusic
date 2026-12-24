@@ -1,11 +1,13 @@
 const App = {
   audio: document.getElementById("audioEl"),
   activeLyricIndex: -1,
+  lyricScrollTimer: null,
   prevView: "home",
   activeLibCat: "recent",
   libraryGenre: null,
   libraryDetailOnly: false,
   activeNewReleases: "all",
+  pickupTrackId: null,
   homeCollections: {},
   homeMoreKind: null,
   coverObjectUrls: {},
@@ -25,8 +27,12 @@ const App = {
   mobileScrollTop: 0,
   mobileScrollDirection: 0,
   mobileScrollTravel: 0,
+  mobileTapScrollHold: false,
+  mobileScrollIdleTimer: null,
   mobileNavLayout: null,
   titleSyncFrame: null,
+  trackPress: null,
+  suppressedTrackClick: null,
   detailTrackId: null,
   detailPrevView: "home",
   detailArtistId: null,
@@ -56,7 +62,8 @@ const App = {
     if (version) version.textContent = ISMusicConfig.appVersion;
     const audioHint = document.getElementById("audioUploadHint");
     if (audioHint) audioHint.textContent = `サーバーへ自動保管（${Utils.fmtBytes(ISMusicConfig.maxAudioUploadBytes).replace(".0 ", " ")}まで）`;
-    const storageReady = StorageEngine.init().then(() => {
+    const storageReady = StorageEngine.init().then(async () => {
+      await Store.loadCatalog?.();
       StorageEngine.restoreCatalog?.();
       if (StorageEngine.savedIds?.size && this.offlineMode) document.getElementById("loginGate")?.classList.add("hidden");
       this.syncOfflineUI();
@@ -75,8 +82,8 @@ const App = {
       this.titleResizeObserver = observer;
     }
     this.renderAll();
-    this.hooks.onInit.forEach(fn => fn(this));
     await storageReady;
+    this.hooks.onInit.forEach(fn => fn(this));
   },
 
   registerServiceWorker() {
@@ -137,20 +144,41 @@ const App = {
     return this.mobileNavView === "search" ? this.mobileNavPreviousView : this.mobileNavView;
   },
 
-  setMobileCompact(compact) {
+  setMobileCompact(compact, fromTap = false) {
     if (!this.mobileNavLayout?.matches) return;
     this.mobileCompact = compact;
     this.mobileScrollDirection = 0;
     this.mobileScrollTravel = 0;
+    if (fromTap && !compact) {
+      this.mobileTapScrollHold = true;
+      if (typeof setTimeout === "function") {
+        clearTimeout(this.mobileScrollIdleTimer);
+        this.mobileScrollIdleTimer = setTimeout(() => this.endMobileScroll(), 180);
+      }
+    }
     this.syncMobileNav();
+  },
+
+  endMobileScroll(fromScrollEnd = false) {
+    if (fromScrollEnd && this.mobileTapScrollHold) return;
+    if (typeof clearTimeout === "function") clearTimeout(this.mobileScrollIdleTimer);
+    this.mobileScrollIdleTimer = null;
+    this.mobileTapScrollHold = false;
+    this.mobileScrollDirection = 0;
+    this.mobileScrollTravel = 0;
   },
 
   handleMobileScroll(top) {
     if (!this.mobileNavLayout?.matches || document.body.classList.contains("player-expanded")) return;
+    if (typeof setTimeout === "function") {
+      clearTimeout(this.mobileScrollIdleTimer);
+      this.mobileScrollIdleTimer = setTimeout(() => this.endMobileScroll(), 180);
+    }
     const delta = top - this.mobileScrollTop;
     this.mobileScrollTop = top;
-    if (top <= 2) { this.setMobileCompact(false); return; }
     if (!delta) return;
+    if (top <= 2) { this.setMobileCompact(false); return; }
+    if (this.mobileTapScrollHold) return;
     const direction = delta > 0 ? 1 : -1;
     if (direction !== this.mobileScrollDirection) { this.mobileScrollDirection = direction; this.mobileScrollTravel = 0; }
     this.mobileScrollTravel += Math.abs(delta);
@@ -192,8 +220,10 @@ const App = {
     const volume = this.audio.volume;
     const desktop = document.getElementById("volBar");
     const mobile = document.getElementById("nowVol");
+    const mini = document.getElementById("miniVol");
     if (desktop) desktop.value = volume;
     if (mobile) mobile.value = volume;
+    if (mini) mini.value = volume;
     window.Preferences?.saveVolume(volume);
   },
 
@@ -301,13 +331,10 @@ const App = {
   albumCardHtml(album, libraryOnly = false) {
     const tracks = Store.albumTrackList(album).filter(track => !libraryOnly || Store.isInLibrary(track.id));
     const track = libraryOnly ? tracks.find(track => track.id === album.track?.id) || tracks[0] : album.track || tracks[0];
-    const year = Utils.releaseDateHtml(Store.releaseDate(album, true), true);
     const cover = this.getAlbumCoverSrc(album, track);
     return `<div class="track-card" data-action="album" data-album="${Utils.esc(album.name)}" data-album-id="${Utils.esc(album.id || "")}" data-artist-id="${Utils.esc(album.artistId)}" role="button" tabindex="0">
-      <div class="cover-wrap">${cover ? `<img src="${Utils.esc(cover)}" alt="">` : track ? this.coverImgHtml(track, "Album") : "Album"}
-        <button type="button" class="card-play" data-action="album-play" data-album-id="${Utils.esc(album.id || "")}" data-artist-id="${Utils.esc(album.artistId)}" data-album="${Utils.esc(album.name)}" aria-label="${Utils.esc(tracks.length ? `${album.name}を再生` : `${album.name}には収録曲がありません`)}" title="${tracks.length ? "アルバムを再生" : "収録曲がありません"}" ${tracks.length ? "" : "disabled"}><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
-      </div>
-      <div class="card-title">${Utils.esc(album.name)}</div><div class="card-meta">${Utils.esc(Store.getArtist(album.artistId).name)} · ${year ? `${year} · ` : ""}${tracks.length} 曲</div>
+      <div class="cover-wrap">${cover ? `<img src="${Utils.esc(cover)}" alt="">` : track ? this.coverImgHtml(track, "Album") : "Album"}</div>
+      <div class="card-title">${Utils.esc(album.name)}</div><div class="card-meta">${Utils.esc(Store.getArtist(album.artistId).name)}</div>
     </div>`;
   },
 
@@ -315,7 +342,6 @@ const App = {
     return `<div class="artist-card" data-action="artist" data-artist-id="${Utils.esc(artist.id)}" role="button" tabindex="0">
       <div class="cover-wrap">${artist.photoUrl ? `<img src="${Utils.esc(artist.photoUrl)}" alt="" onerror="this.parentElement.textContent='No Photo'">` : "No Photo"}</div>
       <div class="card-title" style="text-align:center;">${Utils.esc(artist.name)}</div>
-      <div class="card-meta" style="text-align:center;">${Utils.esc(artist.bio || "")}</div>
     </div>`;
   },
 
@@ -364,10 +390,9 @@ const App = {
   },
 
   albumTrackHtml(track, index, album = null) {
-    return `<div class="album-track" data-action="album-track" data-track-id="${Utils.esc(track.id)}" ${album ? 'data-album-context="true"' : ""} role="button" tabindex="0">
+    return `<div class="album-track" data-action="album-track" data-track-id="${Utils.esc(track.id)}" data-track-menu title="長押しでメニューを表示" aria-keyshortcuts="Shift+F10" ${album ? 'data-album-context="true"' : ""} role="button" tabindex="0">
       <span class="album-track-number">${(album ? Store.albumTrackNumber(album, track) : track.trackNumber) || index + 1}</span><strong>${Utils.esc(track.title || "楽曲")}</strong>
       <span class="album-track-duration">${Number.isFinite(track.duration) && track.duration > 0 ? Utils.fmtTime(track.duration) : "--:--"}</span>
-      <button type="button" class="icon-btn" data-action="menu" data-track-id="${Utils.esc(track.id)}" aria-label="メニュー">⋮</button>
     </div>`;
   },
 
@@ -598,18 +623,81 @@ const App = {
     else if (window.Preferences) { Preferences.coverColor = null; Preferences.applyCoverColor(); }
   },
 
+  trackPressCard(target) { return target?.closest?.("[data-track-menu]") || null; },
+
+  startTrackPress(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    const card = this.trackPressCard(e.target);
+    if (!card) return;
+    this.cancelTrackPress();
+    const press = { card, pointerId: e.pointerId, x: e.clientX, y: e.clientY, opened: false, timer: null };
+    this.trackPress = press;
+    press.timer = setTimeout(() => {
+      if (this.trackPress !== press) return;
+      press.opened = true;
+      this.openTrackMenu(e, card);
+    }, 500);
+  },
+
+  moveTrackPress(e) {
+    const press = this.trackPress;
+    if (press && (e.pointerId === undefined || e.pointerId === press.pointerId) &&
+        (Math.abs(e.clientX - press.x) > 10 || Math.abs(e.clientY - press.y) > 10)) this.cancelTrackPress();
+  },
+
+  endTrackPress(e) {
+    const press = this.trackPress;
+    if (!press || (e.pointerId !== undefined && e.pointerId !== press.pointerId)) return;
+    if (press.opened) this.suppressedTrackClick = { card: press.card, until: Date.now() + 500 };
+    this.cancelTrackPress();
+  },
+
+  cancelTrackPress() {
+    if (this.trackPress?.timer) clearTimeout(this.trackPress.timer);
+    this.trackPress = null;
+  },
+
+  openTrackMenu(e, card) {
+    if (!card?.dataset.trackId) return;
+    TrackMenu.open(e, card.dataset.trackId, card);
+  },
+
   bindEvents() {
     const main = document.getElementById("mainView");
     window.addEventListener?.("resize", () => this.schedulePlaybackTitles());
     main.addEventListener("scroll", () => this.handleMobileScroll(main.scrollTop), { passive: true });
+    main.addEventListener("scrollend", () => this.endMobileScroll(true));
+    main.addEventListener("pointerdown", e => this.startTrackPress(e), { passive: true });
+    main.addEventListener("pointermove", e => this.moveTrackPress(e), { passive: true });
+    main.addEventListener("pointerup", e => this.endTrackPress(e));
+    main.addEventListener("pointercancel", () => this.cancelTrackPress());
+    main.addEventListener("pointerleave", e => this.moveTrackPress(e), { passive: true });
+    main.addEventListener("contextmenu", e => {
+      const card = this.trackPressCard(e.target);
+      if (!card) return;
+      e.preventDefault();
+      if (this.trackPress?.card === card && this.trackPress.opened) return;
+      if (this.trackPress?.card === card || e.pointerType === "touch") this.suppressedTrackClick = { card, until: Date.now() + 500 };
+      this.cancelTrackPress();
+      this.openTrackMenu(e, card);
+    });
+    main.addEventListener("click", e => {
+      const suppressed = this.suppressedTrackClick;
+      if (!suppressed) return;
+      if (Date.now() > suppressed.until) { this.suppressedTrackClick = null; return; }
+      if (this.trackPressCard(e.target) !== suppressed.card) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.suppressedTrackClick = null;
+    }, true);
     document.getElementById("mobileCurrentTab")?.addEventListener("click", () => {
-      this.setMobileCompact(false);
+      this.setMobileCompact(false, true);
       const target = this.compactNavTarget();
       if (target !== document.querySelector("#mainView > section:not(.hidden):not(#view-nowPlaying)")?.id.replace("view-", "")) this.navigate(target);
       [...(document.getElementById("mobileNav")?.querySelectorAll(".nav-btn") || [])].find(button => button.dataset.view === target)?.focus();
     });
     document.getElementById("mobileSearchTab")?.addEventListener("click", () => {
-      this.setMobileCompact(false);
+      this.setMobileCompact(false, true);
       this.navigate("search");
       [...(document.getElementById("mobileNav")?.querySelectorAll(".nav-btn") || [])].find(button => button.dataset.view === "search")?.focus();
     });
@@ -645,8 +733,6 @@ const App = {
       if (action === "library") { e.stopPropagation(); Store.toggleLibrary(el.dataset.trackId); }
       if (action === "download") { e.stopPropagation(); this.saveTrackOnly(el.dataset.trackId); }
       if (action === "remove-cache") { e.stopPropagation(); this.removeDownload(el.dataset.trackId); }
-      if (action === "card-play") { e.stopPropagation(); this.playTrackById(el.dataset.trackId); }
-      if (action === "album-play") { e.stopPropagation(); this.playAlbum(el.dataset.albumId, el.dataset.artistId, el.dataset.album); }
       if (action === "album-track") {
         if (el.dataset.albumContext) this.playAlbumTrack(el.dataset.trackId);
         else this.playTrackById(el.dataset.trackId);
@@ -668,6 +754,12 @@ const App = {
       if (action === "reject") window.FirebaseSyncPlugin?.rejectRequest(el.dataset.requestId);
     });
     document.getElementById("mainView").addEventListener("keydown", (e) => {
+      const card = this.trackPressCard(e.target);
+      if (card && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
+        e.preventDefault();
+        this.openTrackMenu(e, card);
+        return;
+      }
       if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-action][tabindex]")) {
         e.preventDefault(); e.target.click();
       }
@@ -701,6 +793,8 @@ const App = {
       });
     });
 
+    document.getElementById("newPickupOpen")?.addEventListener("click", () => { if (this.pickupTrackId) this.openTrackDetail(this.pickupTrackId); });
+    document.getElementById("newPickupShuffle")?.addEventListener("click", () => this.renderNewPickup(true));
     document.getElementById("btnShuffleRec")?.addEventListener("click", () => this.renderHome());
     document.getElementById("btnPlay").addEventListener("click", () => this.togglePlay());
     document.getElementById("btnPrev").addEventListener("click", () => this.stepTrack(-1));
@@ -772,7 +866,11 @@ const App = {
       else document.getElementById("view-nowPlaying")?.style.removeProperty("--sheet-drag");
     });
     document.getElementById("miniPlay")?.addEventListener("click", e => { e.stopPropagation(); this.togglePlay(); });
+    document.getElementById("miniPrev")?.addEventListener("click", e => { e.stopPropagation(); this.stepTrack(-1); });
     document.getElementById("miniNext")?.addEventListener("click", e => { e.stopPropagation(); this.stepTrack(1); });
+    document.getElementById("miniVol")?.addEventListener("click", e => e.stopPropagation());
+    document.getElementById("miniVol")?.addEventListener("keydown", e => e.stopPropagation());
+    document.getElementById("miniVol")?.addEventListener("input", e => this.setVolume(Number(e.target.value)));
     const mini = document.getElementById("miniPlayer");
     mini?.addEventListener("click", () => this.navigate("nowPlaying"));
     mini?.addEventListener("keydown", e => {
@@ -834,11 +932,18 @@ const App = {
       document.getElementById("timeDur").textContent = Utils.fmtTime(this.audio.duration);
       document.getElementById("nowSeek").max = this.audio.duration || 100;
       document.getElementById("nowTimeDur").textContent = Utils.fmtTime(this.audio.duration);
+      this.syncMiniProgress();
       const track = Store.state.tracks.find(t => t.id === this.currentTrackId);
       if (track && Number.isFinite(this.audio.duration) && this.audio.duration > 0 && !track.duration) {
         track.duration = this.audio.duration;
         Store.save();
         if (this.detailTrackId) this.renderTrackDetail();
+      }
+      if (!this.preview && Store.state.parsedLyrics.some((line, index) => !line.text?.trim() && Number.isFinite(line.time) &&
+          !Store.state.parsedLyrics.slice(index + 1).some(next => next.text?.trim() && Number.isFinite(next.time)))) {
+        this.renderLyrics();
+        this.activeLyricIndex = -1;
+        this.onTimeUpdate();
       }
       this.updateMediaPosition();
     });
@@ -939,8 +1044,12 @@ const App = {
     if (view === "artistDetail") this.renderArtistDetail();
     if (view === "albumDetail") this.renderAlbumDetail();
     const main = document.getElementById("mainView");
-    if (main) { main.scrollTop = 0; this.mobileScrollTop = 0; }
-    this.setMobileCompact(false);
+    if (main) {
+      main.scrollTop = 0;
+      this.mobileScrollTop = 0;
+      this.mobileScrollDirection = 0;
+      this.mobileScrollTravel = 0;
+    }
     this.schedulePlaybackTitles();
     window.scrollTo(0, 0);
   },
@@ -962,30 +1071,12 @@ const App = {
 
   trackCardHtml(t, idx) {
     const artist = Store.getArtist(t.artistId);
-    const isSaved = StorageEngine.savedIds.has(t.id);
-    const isSyncing = StorageEngine.syncingIds.has(t.id);
-    const inLib = Store.isInLibrary(t.id);
-    const plays = Store.getPlayCount(t);
-
-    const statusBadge = isSyncing
-      ? `<span class="badge badge-syncing">取得中...</span>`
-      : (isSaved ? `<span class="badge badge-cached">DL済</span>` : `<span class="badge">未DL</span>`);
 
     return `
-      <div class="track-card" data-action="track" data-track-id="${Utils.esc(t.id)}" role="button" tabindex="0">
-        <button type="button" class="more-btn" title="メニュー" data-action="menu" data-track-id="${Utils.esc(t.id)}">⋮</button>
-        <div class="cover-wrap">
-          ${this.coverImgHtml(t, "No Cover")}
-          <button type="button" class="card-play" aria-label="再生" title="再生" data-action="card-play" data-track-id="${Utils.esc(t.id)}"><svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg></button>
-        </div>
+      <div class="track-card" data-action="track" data-track-id="${Utils.esc(t.id)}" data-track-menu role="button" tabindex="0" title="長押しでメニューを表示" aria-keyshortcuts="Shift+F10" aria-label="${Utils.esc(`${t.title}・${artist.name}`)}">
+        <div class="cover-wrap">${this.coverImgHtml(t, "No Cover")}</div>
         <div class="card-title">${Utils.esc(t.title)}</div>
-        <div class="card-meta"><button type="button" class="text-action card-artist" data-action="artist" data-artist-id="${Utils.esc(t.artistId)}">${Utils.esc(artist.name)}</button> · ${Utils.esc(Store.trackLabel(t))}</div>
-        <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-          ${statusBadge}
-          ${inLib ? `<span class="badge badge-lib">ライブラリ</span>` : ""}
-          ${t.genre ? `<span class="badge">${Utils.esc(t.genre)}</span>` : ""}
-          ${plays > 0 ? `<span class="badge">▶ ${plays}</span>` : ""}
-        </div>
+        <div class="card-meta">${Utils.esc(artist.name)}</div>
       </div>
     `;
   },
@@ -1057,6 +1148,7 @@ const App = {
   renderNewReleases() {
     const grid = document.getElementById("newReleasesGrid");
     if (!grid) return;
+    this.renderNewPickup();
     document.querySelectorAll("[data-new-release-type]").forEach(btn => {
       const active = btn.dataset.newReleaseType === this.activeNewReleases;
       btn.classList.toggle("active", active);
@@ -1064,6 +1156,25 @@ const App = {
     });
     const items = Store.newReleases(this.activeNewReleases);
     grid.innerHTML = items.length ? items.map(({ kind, item }) => kind === "album" ? this.albumCardHtml(item) : this.trackCardHtml(item)).join("") : Utils.emptyState(this.offlineMode ? "DL済みの楽曲はまだありません。" : "新着はまだありません。", this.offlineMode ? "オンラインで楽曲をダウンロードすると、ここから再生できます。" : "新しいシングルやアルバムがここに表示されます。", "spark");
+  },
+
+  renderNewPickup(shuffle = false) {
+    const pickup = document.getElementById("newPickup");
+    if (!pickup) return;
+    const tracks = Store.visibleTracks();
+    let track = tracks.find(item => item.id === this.pickupTrackId);
+    if (!track || (shuffle && tracks.length > 1)) {
+      const choices = shuffle ? tracks.filter(item => item.id !== track?.id) : tracks;
+      track = choices.length ? Utils.shuffle(choices)[0] : null;
+      this.pickupTrackId = track?.id || null;
+    }
+    pickup.classList.toggle("hidden", !track);
+    const title = document.getElementById("newPickupTitle"), artist = document.getElementById("newPickupArtist"), art = document.getElementById("newPickupArt"), button = document.getElementById("newPickupShuffle");
+    if (!track) { if (title) title.textContent = ""; if (artist) artist.textContent = ""; if (art) art.innerHTML = ""; return; }
+    if (title) title.textContent = track.title || "楽曲";
+    if (artist) artist.textContent = Store.getArtist(track.artistId).name;
+    if (art) art.innerHTML = `<div class="hero-ring"></div>${this.coverImgHtml(track, "No Cover")}`;
+    if (button) button.disabled = tracks.length < 2;
   },
 
   renderLibraryContent() {
@@ -1171,6 +1282,7 @@ const App = {
     document.getElementById("nowSeek").value = 0;
     document.getElementById("nowTimeCur").textContent = "0:00";
     document.getElementById("nowTimeDur").textContent = "0:00";
+    this.syncMiniProgress(0, 0);
     this.syncPlayerCover(null);
     this.updateMediaSession(null);
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "none";
@@ -1194,6 +1306,7 @@ const App = {
     this.audio.pause();
     this.audio.removeAttribute("src");
     this.audio.load();
+    this.syncMiniProgress(0, Number.isFinite(t.duration) ? t.duration : 0);
     const artist = Store.getArtist(t.artistId);
     document.getElementById("pTitle").textContent = t.title;
     document.getElementById("pArtist").textContent = artist.name;
@@ -1258,9 +1371,20 @@ const App = {
     const mini = document.getElementById("miniPlayer");
     if (!mini) return;
     mini.setAttribute("aria-label", this.currentTrackId ? "再生中の曲を展開" : "再生画面を開く（曲は未選択）");
-    const play = document.getElementById("miniPlay"), next = document.getElementById("miniNext");
+    const play = document.getElementById("miniPlay"), next = document.getElementById("miniNext"), prev = document.getElementById("miniPrev");
     if (play) play.disabled = !this.currentTrackId;
-    if (next) { next.disabled = !this.currentTrackId; next.inert = this.mobileCompact || !this.currentTrackId; next.tabIndex = this.mobileCompact || !this.currentTrackId ? -1 : 0; }
+    if (next) { next.disabled = !this.currentTrackId; const compact = this.mobileNavLayout?.matches && this.mobileCompact; next.inert = compact || !this.currentTrackId; next.tabIndex = compact || !this.currentTrackId ? -1 : 0; }
+    if (prev) prev.disabled = !this.currentTrackId;
+  },
+
+  syncMiniProgress(current = this.audio.currentTime, duration = this.audio.duration) {
+    const progress = document.getElementById("miniProgress"), fill = document.getElementById("miniProgressFill");
+    if (!progress || !fill) return;
+    const valid = Number.isFinite(duration) && duration > 0;
+    const percent = valid && Number.isFinite(current) ? Math.max(0, Math.min(100, current / duration * 100)) : 0;
+    fill.style.width = `${percent}%`;
+    progress.setAttribute("aria-valuenow", String(Math.round(percent)));
+    progress.setAttribute("aria-valuetext", valid ? `${Utils.fmtTime(current)} / ${Utils.fmtTime(duration)}` : "再生位置なし");
   },
 
   syncPlaybackTitles() {
@@ -1333,7 +1457,14 @@ const App = {
     } else {
       box.innerHTML = lines.map((line, i) => {
         const index = parsed.indexOf(line);
-        if (!line.text?.trim()) return `<div class="lyric-line lyric-interlude" data-idx="${i}" data-index="${index}" aria-hidden="true"><span aria-hidden="true">・・・</span><span class="sr-only">間奏</span></div>`;
+        if (!line.text?.trim()) {
+          if (i > 0 && !lines[i - 1].text?.trim()) return "";
+          const indices = [index];
+          for (let j = i + 1; j < lines.length && !lines[j].text?.trim(); j++) indices.push(parsed.indexOf(lines[j]));
+          const timing = this.lyricInterludeTiming(index);
+          if (!timing || timing.end - timing.start < 2 - 1e-9) return "";
+          return `<div class="lyric-line lyric-interlude" data-idx="${i}" data-index="${index}" data-indices="${indices.join(",")}" aria-hidden="true"><span class="interlude-dots" aria-hidden="true"><span class="interlude-dot">・</span><span class="interlude-dot">・</span><span class="interlude-dot">・</span></span><span class="sr-only">間奏</span></div>`;
+        }
         const seek = Number.isFinite(line.time) ? ` data-action="lyric" role="button" tabindex="0"` : "";
         return `<div class="lyric-line" data-idx="${i}" data-index="${index}"${seek}>${Utils.esc(line.text)}</div>`;
       }).join("");
@@ -1362,8 +1493,30 @@ const App = {
     if (typeof box.scrollTo === "function") box.scrollTo({ top: Math.max(0, top), left: 0, behavior });
     else { box.scrollTop = Math.max(0, top); box.scrollLeft = 0; }
   },
+  lyricInterludeTiming(index) {
+    const lines = Store.state.parsedLyrics;
+    if (!lines[index] || lines[index].text?.trim() || !Number.isFinite(lines[index].time)) return null;
+    let first = index;
+    while (first > 0 && !lines[first - 1].text?.trim() && Number.isFinite(lines[first - 1].time)) first--;
+    const start = lines[first].time;
+    const next = lines.slice(index + 1).find(line => line.text?.trim() && Number.isFinite(line.time) && line.time > start);
+    const track = Store.state.tracks?.find(item => item.id === this.currentTrackId);
+    const duration = Number.isFinite(this.audio.duration) ? this.audio.duration : track?.duration;
+    const end = next?.time ?? (Number.isFinite(duration) && duration > start ? duration : null);
+    return end === null ? null : { start, end };
+  },
+  lyricInterludeProgress(start, end, time) {
+    const duration = Math.max(0, end - start), phase = duration / 3;
+    const fade = Math.min(0.3, phase / 2);
+    return [0, 1, 2].map(index => {
+      const elapsed = time - start - phase * index;
+      if (elapsed <= 0) return 0.22;
+      return Math.round((0.22 + 0.78 * Math.min(1, elapsed / (fade || 0.001))) * 1000) / 1000;
+    });
+  },
   onTimeUpdate() {
     const cur = this.audio.currentTime;
+    this.syncMiniProgress(cur);
     document.getElementById("seekBar").value = cur;
     document.getElementById("timeCur").textContent = Utils.fmtTime(cur);
     document.getElementById("nowSeek").value = cur;
@@ -1375,17 +1528,43 @@ const App = {
     let nextTime = -1;
     for (let i = 0; i < lines.length; i++) {
       const time = lines[i].time;
+      if (!lines[i].text?.trim()) {
+        const timing = this.lyricInterludeTiming(i);
+        if (!timing || timing.end - timing.start < 2 - 1e-9) continue;
+      }
       if (Number.isFinite(time) && cur >= time && time >= nextTime) { nextIdx = i; nextTime = time; }
     }
-    if (nextIdx !== this.activeLyricIndex) {
+    const changed = nextIdx !== this.activeLyricIndex;
+    const previous = Store.state.parsedLyrics[this.activeLyricIndex];
+    if (changed) {
       this.activeLyricIndex = nextIdx;
+      if (typeof clearTimeout === "function") clearTimeout(this.lyricScrollTimer);
       document.querySelectorAll("#lyricsContainer .lyric-line").forEach(el => {
-        const active = Number(el.dataset.index) === nextIdx;
+        const indices = el.dataset.indices?.split(",").map(Number) || [Number(el.dataset.index)];
+        const active = indices.includes(nextIdx);
         el.classList.toggle("active", active);
-        if (el.classList.contains("lyric-interlude")) el.setAttribute("aria-hidden", String(!active));
-        if (active) this.scrollLyricIntoFocus(el);
+        if (el.classList.contains("lyric-interlude")) {
+          el.setAttribute("aria-hidden", String(!active));
+          if (!active) el.querySelectorAll?.(".interlude-dot")?.forEach(dot => dot.style?.setProperty?.("--dot-opacity", "0.22"));
+        }
+        if (active) {
+          this.scrollLyricIntoFocus(el);
+          if (previous && !previous.text?.trim() && Number.isFinite(previous.time) && typeof setTimeout === "function") {
+            this.lyricScrollTimer = setTimeout(() => {
+              if (this.activeLyricIndex === nextIdx) this.scrollLyricIntoFocus(el);
+            }, 320);
+          }
+        }
       });
     }
+    const current = lines[nextIdx];
+    if (!current || current.text?.trim() || !Number.isFinite(current.time)) return;
+    const timing = this.lyricInterludeTiming(nextIdx);
+    if (!timing) return;
+    const progress = this.lyricInterludeProgress(timing.start, timing.end, cur);
+    document.querySelectorAll("#lyricsContainer .lyric-interlude.active").forEach(el => {
+      el.querySelectorAll?.(".interlude-dot")?.forEach((dot, index) => dot.style?.setProperty?.("--dot-opacity", String(progress[index])));
+    });
   },
   togglePlay() { if (this.audio.src) { if (this.audio.paused) this.audio.play().catch(err => Utils.toast(`再生できません: ${err.message}`)); else this.audio.pause(); } },
   onTrackEnded() {
