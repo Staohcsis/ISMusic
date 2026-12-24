@@ -40,7 +40,7 @@ function setup() {
   return { app, element, buttons, bodyClasses };
 }
 
-test("mobile navigation collapses only after downward scroll and expands at the top or on upward scroll", () => {
+test("mobile navigation collapses only after downward scroll and expands only at the top or by a tab", () => {
   const a = setup();
   a.app.currentTrackId = "track";
   a.app.syncMobileNav();
@@ -59,7 +59,11 @@ test("mobile navigation collapses only after downward scroll and expands at the 
   a.app.handleMobileScroll(90);
   assert.equal(a.app.mobileCompact, true);
   a.app.handleMobileScroll(80);
-  assert.equal(a.app.mobileCompact, false);
+  assert.equal(a.app.mobileCompact, true);
+  a.app.handleMobileScroll(40);
+  assert.equal(a.app.mobileCompact, true);
+  a.app.handleMobileScroll(3);
+  assert.equal(a.app.mobileCompact, true);
   a.app.handleMobileScroll(110);
   assert.equal(a.app.mobileCompact, true);
   a.app.setMobileCompact(false);
@@ -68,7 +72,13 @@ test("mobile navigation collapses only after downward scroll and expands at the 
   assert.equal(a.app.mobileCompact, false);
   a.app.handleMobileScroll(130);
   assert.equal(a.app.mobileCompact, true);
+  for (const top of [110, 125, 105, 120, 100, 115, 90, 110]) {
+    a.app.handleMobileScroll(top);
+    assert.equal(a.app.mobileCompact, true);
+  }
   a.app.handleMobileScroll(10);
+  assert.equal(a.app.mobileCompact, true);
+  a.app.handleMobileScroll(2);
   assert.equal(a.app.mobileCompact, false);
   assert.equal(a.element("mobileCurrentTab").inert, true);
   assert.equal(a.buttons.every(button => !button.inert), true);
@@ -131,7 +141,9 @@ test("the mobile layout supplies two compact controls, keeps a single mini playe
   assert.match(html, /id="mobileCurrentTab"[^>]+aria-label="ホーム・ナビゲーションを展開"/);
   assert.match(html, /id="mobileSearchTab"[^>]+aria-label="検索・ナビゲーションを展開"/);
   assert.match(css, /body\.mobile-compact \.mini-player:not\(\.hidden\) \{[^}]*left: 74px; right: 74px/);
-  assert.match(css, /body\.mobile-compact \.mini-player #miniNext \{[^}]*width: 0;[^}]*visibility: hidden/);
+  assert.match(css, /body\.mobile-compact \.mini-player #miniNext \{[^}]*width: 0; min-width: 0; min-height: 0; flex-basis: 0;[^}]*visibility: hidden/);
+  assert.match(css, /body\.mobile-compact \.mini-player \.play-btn \{[^}]*margin-left: auto/);
+  assert.match(css, /\.play-btn \.icon use\[href="#icon-play"\] \{ transform: translateX\(2px\); \}/);
   assert.match(css, /:root body\.mobile-compact \.mobile-nav \{[^}]*background: transparent/);
   assert.match(css, /\.mini-player \{ transition: left 0\.3s ease, right 0\.3s ease, bottom 0\.3s ease/);
   assert.match(css, /body\.mobile-compact \.compact-nav-btn \{[^}]*transform: scale\(1\)/);

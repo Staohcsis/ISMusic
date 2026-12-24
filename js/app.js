@@ -149,14 +149,13 @@ const App = {
     if (!this.mobileNavLayout?.matches || document.body.classList.contains("player-expanded")) return;
     const delta = top - this.mobileScrollTop;
     this.mobileScrollTop = top;
-    if (top <= 16) { this.setMobileCompact(false); return; }
+    if (top <= 2) { this.setMobileCompact(false); return; }
     if (!delta) return;
     const direction = delta > 0 ? 1 : -1;
     if (direction !== this.mobileScrollDirection) { this.mobileScrollDirection = direction; this.mobileScrollTravel = 0; }
     this.mobileScrollTravel += Math.abs(delta);
     if (direction > 0 && top <= 72) this.mobileScrollTravel = 0;
     if (direction > 0 && top > 72 && this.mobileScrollTravel >= 14 && !this.mobileCompact) this.setMobileCompact(true);
-    if (direction < 0 && this.mobileScrollTravel >= 14 && this.mobileCompact) this.setMobileCompact(false);
   },
 
   setCatalogReady(ready) {
